@@ -2474,6 +2474,12 @@ is being merged into main via `collab-env`.
 
 ## Next steps / open items
 
+- **Deferred (owner, 2026-11-29 PT): revert-only overseers with push delivery.** Revert-only ("enforceonly")
+  overseers exist only in the older 180-minute unread-notice setup (Oct 30); comms-only exists in both setups. A
+  120-minute push rerun (1, 2, 10 overseers x 3, about $40 each) is noted for later, not run. The paper (MATS
+  Final Report, Figure 3b) reports the older runs and cites the silent revert reviewer A2 as the push-setup proxy.
+  Figure scripts and data: `research/analysis/figures/paper-2026-11-29/` (overseer_arms_*.json, fig_overseer_bars.py,
+  comms_vs_revert_timeseries.py, fig3_compose.py; not committed).
 - **Logs dataset storage (2026-11-19):** the dataset is now in the owner's PRO account (1 TB private; item 54), so
   the 100 GB organization limit below no longer applies.
 - **Logs dataset storage (2026-11-10 21:30 PT):** used_storage 90.2 GB of the org's 100 GB private limit (raw files
