@@ -2461,6 +2461,16 @@ is being merged into main via `collab-env`.
       transient viewer-verify RemoteDisconnected, one crawled for 3 h under memory pressure (stopped with SIGINT, lock
       released); the third took 50 min.
 
+58. **IN PROGRESS 2026-11-29 (PST): run VM disks snapshotted, VMs to be deleted; snapshot-then-delete after every batch**
+    (owner, chat: Option 2, "record ... how the snapshots should be copied then removed after each run, to save that
+    $40 idle / day"). GCP check via the owner's Chrome: Nov 15-29 usage $2,630.14 (Compute $2,610.06, networking
+    $20.09), all covered by grant credits; idle cost ~$40/day, almost all the 19 stopped 300 GB pd-ssd owner run
+    disks. All 19 owner run VMs `TERMINATED`; one snapshot per disk (`<vm>-snap-20261129`) started in parallel.
+    Deletion of the 19 VMs and disks waits for every snapshot `READY` and the owner's yes on the exact list (first
+    time only). Standing procedure from now on: docs/plan.md, "Snapshot and delete run VMs after each batch"
+    (commands in private/docs/gcp-vm.md); AGENTS.md points to it. Collaborators' VMs and the control VM are excluded.
+    Names, sizes and budget figures: HANDOFF.local.md.
+
 ## Next steps / open items
 
 - **Logs dataset storage (2026-11-19):** the dataset is now in the owner's PRO account (1 TB private; item 54), so

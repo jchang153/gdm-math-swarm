@@ -19,7 +19,9 @@ Before GCP provisioning, SSH, file transfer, remote execution, or shutdown, read
 private/docs/gcp-vm.md and docs/validation.md. They preserve the user's supplied setup and
 run procedure. Stop the VM after authorized work completes or fails, once results
 and the budget ledger are preserved and no other active work needs it; verify
-TERMINATED. Closing SSH or detaching tmux does not stop the VM. These instructions
+TERMINATED. Closing SSH or detaching tmux does not stop the VM. After each batch, snapshot each run VM's disk, then delete
+the VM and disk once its snapshot is READY, to avoid idle disk charges (docs/plan.md, "Snapshot and delete run VMs
+after each batch"). These instructions
 are researcher-only and must not enter experimental agent workspaces.
 
 The current pilot is baseline-only: 20 independent asynchronous Claude Code

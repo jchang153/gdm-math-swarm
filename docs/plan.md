@@ -2755,3 +2755,32 @@ facts); (4) on the graph, monitors as satellite nodes of their solvers, shown by
 toggle and monitor-to-solver revert/message edges; (5) the paid pipeline's stage 2/3 also read each solver's first
 monitor revert and message, and a short per-monitor story. Paid story maps for the 6 AG runs use the standard
 per-run judge budget (default $50 per run).
+
+## Snapshot and delete run VMs after each batch (owner decision, November 29, 2026)
+
+Stopped run VMs keep their 300 GB SSD disks, which cost about $40 per day in total for the owner's fleet even when
+every VM is `TERMINATED` (billing check, November 29, 2026). Owner decision (chat, November 29, 2026): after every
+batch, snapshot each run VM's disk and then delete the VM and its disk; rebuild VMs from a snapshot before the next
+batch. This is part of the standing shutdown procedure, so it needs no separate approval per batch, and adds no
+approval step.
+
+Procedure (commands and names in private/docs/gcp-vm.md, "Snapshot and delete after each batch"):
+
+1. Finish the batch as before: results retrieved, raw runs backed up (logs-dataset upload recorded as uploaded, or
+   fetched locally and checksum-verified), budget ledger preserved, VM stopped and `TERMINATED`.
+2. Snapshot each run VM's disk (`<vm>-snap-<YYYYMMDD>`), all in parallel.
+3. Wait until every snapshot is `READY`. Any snapshot not `READY` (failed, missing) keeps its VM and disk; report it.
+4. Delete each VM whose snapshot is `READY`, with its disk, and verify that the VM and disk are gone.
+5. Keep the newest snapshot per VM and one current base snapshot (newest readiness-checked setup); delete older
+   per-VM snapshots once a newer `READY` one exists for that VM. Snapshots bill only for used bytes (about
+   $0.05/GB-month), so keeping one per VM is cheap.
+6. Record the snapshot names, deletions and verification in HANDOFF.local.md (host-only) and a short note in
+   docs/HANDOFF.md.
+
+Before the next batch, create the needed VMs from the current base snapshot (or a VM's own snapshot when its files
+are needed), then run the usual readiness check (code sync, images, logs-dataset and login settings). Expect about
+2–5 minutes per VM to create plus 10–20 minutes of readiness checks, and capacity limits in the zone.
+
+Scope: only the owner's own run VMs. Never snapshot, stop or delete collaborators' VMs or disks. The always-on
+control VM is excluded unless the owner decides otherwise.
+
