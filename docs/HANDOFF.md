@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-11-24 ~09:20 PST by Claude (Opus 5.5) AG launch agent (item 57: AG arm, 6 runs collected, VMs TERMINATED, judge re-run pending).
+Last updated: 2026-12-01 ~12:20 PST by Claude (Opus 5.5) DeepSeek gap-fill launch agent (item 59: wave 1 running, wave 2 queued).
 
 ## History rewrite and public release (2026-10-28)
 
@@ -2471,6 +2471,19 @@ is being merged into main via `collab-env`.
     100 GB pd-balanced). Idle disk cost drops by ~$970/month. To run again, rebuild VMs from the snapshots. Standing procedure from now on: docs/plan.md, "Snapshot and delete run VMs after each batch"
     (commands in private/docs/gcp-vm.md); AGENTS.md points to it. Collaborators' VMs and the control VM are excluded.
     Names, sizes and budget figures: HANDOFF.local.md.
+
+59. **RUNNING 2026-12-01 (launched 12:10-12:13 PST): DeepSeek gap-fill of the monitor comparison, wave 1** (owner, chat
+    2026-12-01: "go ahead, fill in the gaps"; docs/plan.md, "DeepSeek gap-fill of the monitor comparison" and "DeepSeek
+    route for the gap-fill: deepinfra/fp8"). 12 runs on 12 VMs, one run per VM: M2 (full transcript, silent), M4 (full
+    transcript, reason), A2 (reviewer revert, silent), A4 (reviewer revert, reason), r1-r3 each, run ids
+    `dsv41flash100-seeded-{monitor-full-silent,monitor-full-reason,reviewer-revert-silent,reviewer-revert-reason}-120m-push-r{1,2,3}-20261201T2010xxZ/T2012xxZ`
+    (exact ids, VMs and budgets in HANDOFF.local.md). Route `deepinfra/fp8` (standard tier; the Nov 23-24 runs used
+    `deepinfra/fp8/priority`, no longer served). Role replay before launch (`data/validation/role-compat-20261201T200406Z.json`):
+    monitor-v1 full transcript 100/100 parsed, review-v1 revert 96/100 (4 replies ran reasoning to `max_tokens`), no
+    provider errors or rate limits. Per-VM `compat_check.py` passed on all 12. Wave 2 (reminder, 1ov, 2ov x3; unseeded
+    control r2, r3) is queued: a local collection loop fetches each finished run, then the freed VM takes the next queued
+    run or is snapshotted and deleted (docs/plan.md, "Snapshot and delete run VMs after each batch"). GPT 6 Luna runs
+    join the queue once their compatibility checks pass. Story maps follow after all DeepSeek and GPT 6 Luna runs finish.
 
 ## Next steps / open items
 
