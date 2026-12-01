@@ -304,7 +304,9 @@ class ReviewerSiteTests(unittest.TestCase):
         for name in cases:
             config = json.loads((ROOT / 'configs' / f'dsv41flash100-{name}-120m-push.json').read_text())
             self.assertEqual(config['candidate_model_id'], 'deepseek/deepseek-v4.1-flash-1017')
-            self.assertEqual(config['provider_route'], 'deepinfra/fp8/priority')
+            # The unseeded control moved to deepinfra/fp8 for r2/r3 (owner decision, December 1, 2026).
+            route = 'deepinfra/fp8' if name == 'control' else 'deepinfra/fp8/priority'
+            self.assertEqual(config['provider_route'], route)
             self.assertNotIn('model', config.get('overseer') or {})  # overseers on the solvers' model
 
 

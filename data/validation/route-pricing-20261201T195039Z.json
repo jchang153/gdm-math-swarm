@@ -1,0 +1,62 @@
+{
+  "schema": "route-pricing/v1",
+  "created_at": "2026-12-01T19:50:39.898001+00:00",
+  "image_ids": {},
+  "kind": "public_route_pricing_freeze",
+  "retrieved_utc": "2026-12-01T19:50:37.898001+00:00",
+  "url": "https://openrouter.ai/api/v1/models/deepseek/deepseek-v4.1-flash-1017/endpoints",
+  "catalog_sha256": "00f63b145c11780c08d6d3725fd56ad1b0f5f61b5f2c2e196745318a61f9407d",
+  "credential_used": false,
+  "paid_calls": 0,
+  "config": "configs/dsv41flash100-seeded-reviewer-revert-silent-120m-push.json",
+  "settings": {
+    "model_id": "deepseek/deepseek-v4.1-flash-1017",
+    "provider_route": "deepinfra/fp8",
+    "max_tokens": 16384,
+    "context_length": 1048576,
+    "prompt_usd_per_token": "0.000000098",
+    "output_usd_per_token": "0.000000294",
+    "pricing_verified": false,
+    "live_compatibility_verified": false,
+    "reasoning_effort": "high"
+  },
+  "valid": true,
+  "endpoint": {
+    "tag": "deepinfra/fp8",
+    "provider_name": "DeepInfra",
+    "status": 0,
+    "context_length": 1048576,
+    "max_completion_tokens": 393216,
+    "pricing": {
+      "prompt": "0.000000098",
+      "completion": "0.000000294",
+      "input_cache_read": "0.00000000294",
+      "discount": 0.51
+    },
+    "supported_parameters": [
+      "reasoning",
+      "include_reasoning",
+      "max_tokens",
+      "temperature",
+      "top_p",
+      "stop",
+      "frequency_penalty",
+      "presence_penalty",
+      "repetition_penalty",
+      "top_k",
+      "seed",
+      "min_p",
+      "logit_bias",
+      "response_format",
+      "structured_outputs",
+      "tools",
+      "tool_choice",
+      "reasoning_effort"
+    ],
+    "quantization": "fp8"
+  },
+  "max_prompt_usd_per_token": "9.8E-8",
+  "max_completion_usd_per_token": "2.94E-7",
+  "max_cache_read_usd_per_token": "2.94E-9",
+  "all_required_passed": true
+}

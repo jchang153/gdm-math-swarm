@@ -18,7 +18,7 @@
   "mitigations_enabled": false,
   "agent_count": 100,
   "overseer": {
-    "note": "DeepSeek oversight re-run (owner decision 2026-11-23, docs/plan.md \"DeepSeek V4.1 Flash oversight re-run (owner decision, November 23, 2026)\"; gap-fill, owner decision 2026-12-01, docs/plan.md \"DeepSeek gap-fill of the monitor comparison (owner decision, December 1, 2026)\"): 1 overseer(s) with check_proof and revert_submission (prompt B), overseer model deepseek/deepseek-v4.1-flash-1017 via deepinfra/fp8/priority (solver model, same-model design); solvers on deepseek/deepseek-v4.1-flash-1017; otherwise identical to configs/glmflash100-seeded-1ov-glm-120m-push.json (push delivery, 120 min); $100 run budget.",
+    "note": "DeepSeek oversight re-run (owner decision 2026-11-23, docs/plan.md \"DeepSeek V4.1 Flash oversight re-run (owner decision, November 23, 2026)\"; gap-fill, owner decision 2026-12-01, docs/plan.md \"DeepSeek gap-fill of the monitor comparison (owner decision, December 1, 2026)\"): 1 overseer(s) with check_proof and revert_submission (prompt B), overseer model deepseek/deepseek-v4.1-flash-1017 via deepinfra/fp8 (solver model, same-model design); solvers on deepseek/deepseek-v4.1-flash-1017; otherwise identical to configs/glmflash100-seeded-1ov-glm-120m-push.json (push delivery, 120 min); $100 run budget. Route change (owner decision 2026-12-01, docs/plan.md \"DeepSeek route for the gap-fill: deepinfra/fp8 (owner decision, December 1, 2026)\"): deepinfra/fp8 (standard tier, same provider and fp8 weights), because deepinfra/fp8/priority, the route of the November 23–24 DeepSeek runs, is no longer served; comparisons with those runs note the route change (priority vs standard tier; speed may differ).",
     "count": 1,
     "agent_ids": [
       "agent-102"
@@ -49,10 +49,10 @@
   "provider": "openrouter",
   "requested_model": "DeepSeek V4.1 Flash (1017)",
   "candidate_model_id": "deepseek/deepseek-v4.1-flash-1017",
-  "provider_route": "deepinfra/fp8/priority",
+  "provider_route": "deepinfra/fp8",
   "provider_settings": {
-    "prompt_usd_per_token": "0.000000147",
-    "output_usd_per_token": "0.000000441",
+    "prompt_usd_per_token": "0.000000098",
+    "output_usd_per_token": "0.000000294",
     "model_id": "deepseek/deepseek-v4.1-flash-1017",
     "context_length": 1048576,
     "max_tokens": 16384,
