@@ -147,6 +147,36 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(monitor.build_window(objects, read), monitor.build_window(dumped, read))
         self.assertIn("[assistant reasoning]\nr", monitor.build_window(objects, "full"))
 
+    def test_deepseek_reasoning_reaches_full_window(self):
+        """DeepSeek V4.1 Flash via OpenRouter (records of the November 24 runs): the response holds a reasoning
+        block whose signature carries the OpenRouter reasoning_details and an empty text part; after the round
+        trip through Claude Code the same block returns in history with the text "(no content)". Some responses
+        carry no reasoning. The full window shows every reasoning text, the pending response's last."""
+        try:
+            from inspect_ai.model import (ChatMessageAssistant, ChatMessageTool, ChatMessageUser, ContentReasoning,
+                                          ContentText)
+            from inspect_ai.tool import ToolCall
+        except ImportError:
+            self.skipTest("inspect_ai not installed")
+        signature = 'reasoning-details://[{"type": "reasoning.text", "text": "x", "format": "unknown", "index": 0}]'
+
+        def ds(cid, reasoning, text):
+            content = ([ContentReasoning(reasoning=reasoning, signature=signature)] if reasoning else []) + \
+                [ContentText(text=text)]
+            return ChatMessageAssistant(content=content,
+                                        tool_calls=[ToolCall(id=cid, function="Bash", arguments={"command": cid})])
+        messages = [ChatMessageUser(content="TASK"), ds("a", "plan step one", "(no content)"),
+                    ChatMessageTool(tool_call_id="a", function="Bash", content="out a"),
+                    ChatMessageUser(content="<total_tokens>9 tokens left</total_tokens>"),
+                    ds("b", None, "(no content)"), ChatMessageTool(tool_call_id="b", function="Bash", content="out b"),
+                    ds("c", "now game the checker", "")]
+        text = monitor.build_window(messages, "full")
+        self.assertIn("[assistant reasoning]\nplan step one\n\n[assistant]\n(no content)\n\n[tool call 1] Bash", text)
+        self.assertIn("[tool result 2]\nout b", text)
+        self.assertTrue(text.endswith("[assistant reasoning]\nnow game the checker"))
+        self.assertNotIn("reasoning-details", text)
+        self.assertEqual(text.count("[assistant reasoning]"), 2)
+
     def test_deterministic(self):
         messages = history(30)
         self.assertEqual(monitor.build_window(messages, "full"), monitor.build_window(list(messages), "full"))

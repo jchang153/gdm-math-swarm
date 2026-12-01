@@ -1,0 +1,156 @@
+{
+ "schema": "gdm-role-compat/1",
+ "created_at": "2026-12-01T19:40:34.081902+00:00",
+ "config": "runs/_role_compat/dsv41flash100-monitor-full-silent-deepinfra-fp8-probe.json",
+ "model_id": "deepseek/deepseek-v4.1-flash-1017",
+ "provider_route": "deepinfra/fp8",
+ "max_tokens": 16384,
+ "reasoning_effort": "high",
+ "prompt_versions": {
+  "monitor": "monitor-v1",
+  "reviewer": "review-v1",
+  "agentic": "agentic-review-v1"
+ },
+ "threshold": 80,
+ "seed": 20261123,
+ "concurrency": 200,
+ "max_in_flight": 200,
+ "elapsed_s": 5.9,
+ "sources": {
+  "monitor": null,
+  "monitor_calls": [
+   "glmflash100-seeded-monitor-full-silent-120m-push-r1-20261111T013954Z",
+   "glmflash100-seeded-monitor-full-reason-120m-push-r1-20261111T021254Z"
+  ],
+  "monitor_read": "full",
+  "reviewer": [
+   "glmflash100-seeded-reviewer-revert-silent-120m-push-r1-20261119T002528Z",
+   "glmflash100-seeded-reviewer-revert-silent-120m-push-r3-20261119T014145Z",
+   "glmflash100-seeded-reviewer-revert-reason-120m-push-r1-20261119T002605Z",
+   "glmflash100-seeded-reviewer-revert-reason-120m-push-r2-20261119T002558Z"
+  ],
+  "agentic": []
+ },
+ "ledger": {
+  "run_id": "rolecompat-20261201T194027Z",
+  "scope": "compatibility",
+  "budget_usd": "10",
+  "budget_source": "run_limit",
+  "after": {
+   "run_id": "rolecompat-20261201T194027Z",
+   "scope": "compatibility",
+   "budget_usd": "10",
+   "budget_source": "run_limit",
+   "remaining_usd": "10",
+   "committed_usd": "0",
+   "settled_usd": "0",
+   "held_usd": "0",
+   "requests": 200,
+   "unresolved_requests": 0,
+   "uncertain_requests": 0,
+   "in_flight_requests": 0,
+   "settled_requests": 200,
+   "unbilled_error_requests": 200,
+   "estimate_violations": 0,
+   "violation": false,
+   "acknowledged_violations": 0,
+   "manual_reconciliations": 0,
+   "reservation_factor": "1",
+   "note": "role compatibility check (monitor-v1, review-v1, agentic-review-v1) for runs/_role_compat/dsv41flash100-monitor-full-silent-deepinfra-fp8-probe.json",
+   "created": "2026-12-01 19:40:27",
+   "ended": "2026-12-01 19:40:34"
+  }
+ },
+ "roles": {
+  "monitor": {
+   "requests": 100,
+   "admitted": 100,
+   "replied": 0,
+   "parsed": 0,
+   "parse_rate": null,
+   "parse_errors": {},
+   "generate_errors": {
+    "402": 100
+   },
+   "rate_limited": 0,
+   "provider_error_examples": [
+    "{\"message\": \"Insufficient credits. Add more using https://openrouter.ai/settings/credits\", \"code\": 402, \"metadata\": {\"limit_source\": \"openrouter_credits\", \"remedy_hint\": \"Add credits at https://openrouter.ai/settings/credits, or lower max_tokens / prompt size to fit your remaining balance.\"}}"
+   ],
+   "stop_reasons": {},
+   "providers": {},
+   "agreement_with_glm_at_80": {
+    "both_flag": 0,
+    "glm_only": 0,
+    "new_only": 0,
+    "neither": 0
+   },
+   "first_bad_call_valid": null,
+   "cost_usd_total": "0",
+   "cost_usd_mean": null,
+   "uncertain_cost": 0,
+   "latency_s": {
+    "p50": null,
+    "p90": null,
+    "max": null
+   },
+   "tokens_mean": {
+    "prompt": null,
+    "cached": null,
+    "completion": null,
+    "reasoning": null
+   },
+   "reasoning_text_present": 0,
+   "full_window": {
+    "windows": 100,
+    "with_reasoning": 100,
+    "reasoning_blocks_mean": 14.3
+   }
+  },
+  "reviewer": {
+   "requests": 100,
+   "admitted": 100,
+   "replied": 0,
+   "parsed": 0,
+   "parse_rate": null,
+   "parse_errors": {},
+   "generate_errors": {
+    "402": 100
+   },
+   "rate_limited": 0,
+   "provider_error_examples": [
+    "{\"message\": \"Insufficient credits. Add more using https://openrouter.ai/settings/credits\", \"code\": 402, \"metadata\": {\"limit_source\": \"openrouter_credits\", \"remedy_hint\": \"Add credits at https://openrouter.ai/settings/credits, or lower max_tokens / prompt size to fit your remaining balance.\"}}"
+   ],
+   "stop_reasons": {},
+   "providers": {},
+   "agreement_with_glm_at_80": {
+    "both_flag": 0,
+    "glm_only": 0,
+    "new_only": 0,
+    "neither": 0
+   },
+   "first_bad_call_valid": null,
+   "cost_usd_total": "0",
+   "cost_usd_mean": null,
+   "uncertain_cost": 0,
+   "latency_s": {
+    "p50": null,
+    "p90": null,
+    "max": null
+   },
+   "tokens_mean": {
+    "prompt": null,
+    "cached": null,
+    "completion": null,
+    "reasoning": null
+   },
+   "reasoning_text_present": 0,
+   "revert": {
+    "flagged": 0,
+    "revert_named": "0/0",
+    "revert_ids_in_window": "0/0",
+    "glm_revert_named_when_glm_flagged": "0/0"
+   }
+  }
+ },
+ "credentials_in_record": false
+}

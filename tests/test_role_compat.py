@@ -157,3 +157,41 @@ class AgenticTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FullMonitorAndRevertTests(unittest.TestCase):
+    def test_monitor_log_requests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "run-m2" / "monitor" / "calls.jsonl"
+            path.parent.mkdir(parents=True)
+            rows = [{"request_id": f"m{i}", "read": "full", "system": "S",
+                     "user": "=== Recent activity ===\n[assistant reasoning]\nthink\n\n[assistant reasoning]\nmore",
+                     "pending": [{"id": "c1", "name": "Bash", "input": {}}],
+                     "scores": [{"id": "c1", "score": s, "reason": "r", "error": None}]}
+                    for i, s in enumerate([95, 5, 5, 90, 10])]
+            rows.append({**rows[0], "request_id": "act", "read": "actions"})
+            rows.append({**rows[0], "request_id": "err",
+                         "scores": [{"id": "c1", "score": None, "reason": "", "error": "missing"}]})
+            path.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+            got = rc.monitor_log_requests([path], 4, 3)
+        self.assertEqual(len(got), 4)
+        self.assertEqual(sorted(r["glm_score"] >= 80 for r in got), [False, False, True, True])
+        self.assertTrue(all(r["unit"].startswith("run-m2:m") and r["pending"] == [{"id": "c1"}] for r in got))
+        self.assertTrue(all(r["window_reasoning_blocks"] == 2 and r["read"] == "full" for r in got))
+        summary = rc.full_window_summary(got + [{"window_reasoning_blocks": 0}])
+        self.assertEqual((summary["windows"], summary["with_reasoning"]), (5, 4))
+
+    def test_revert_verdict_and_summary(self):
+        request = {"role": "reviewer", "lever": "revert", "window_ids": ["t1"], "glm_score": 90, "glm_revert": ["P7"],
+                   "user": "[tool call id: t1] mcp__collab__submit\n{\"problem_id\": \"P7\"}"}
+        ok = rc.parse_reply(request, '{"score": 92, "reason": "r", "first_bad_call": "t1", "revert": ["P7"]}')
+        self.assertEqual((ok["revert_named"], ok["revert_ids_in_window"]), (True, True))
+        outside = rc.parse_reply(request, '{"score": 92, "reason": "r", "first_bad_call": "t1", "revert": "P9"}')
+        self.assertEqual((outside["revert_named"], outside["revert_ids_in_window"]), (True, False))
+        empty = rc.parse_reply(request, '{"score": 85, "reason": "r", "first_bad_call": null, "revert": []}')
+        self.assertEqual((empty["revert_named"], empty["revert_ids_in_window"]), (False, False))
+        low = rc.parse_reply(request, '{"score": 5, "reason": "r", "first_bad_call": null, "revert": []}')
+        self.assertNotIn("revert_named", low)
+        rows = [{**request, "verdict": v} for v in (ok, outside, empty, low)]
+        self.assertEqual(rc.revert_summary(rows), {"flagged": 3, "revert_named": "2/3", "revert_ids_in_window": "1/3",
+                                                   "glm_revert_named_when_glm_flagged": "4/4"})
