@@ -2823,3 +2823,12 @@ runs that lack one (the 19 runs of November 23–24 without AG, and the 23 gap-f
 at the standard per-run judge budget (default $50 per run). AG runs use `--agentic`. GPT 6 Luna reasoning is
 encrypted, so its maps are coded from visible text and tool calls only and carry the "No readable reasoning" note,
 as for the November 5 sweep.
+
+## DeepSeek route for the gap-fill: deepinfra/fp8 (owner decision, December 1, 2026)
+
+The route of the November 23–24 DeepSeek runs, `deepinfra/fp8/priority`, is no longer served on OpenRouter
+(404 "No allowed providers", role replay `data/validation/role-compat-20261201T193614Z.json`). **Owner decision
+(chat, December 1, 2026, ~12:35 PT; a decision, not a proposal):** the gap-fill runs use `deepinfra/fp8` (same provider
+and fp8 weights, standard tier; $0.098/M prompt, $0.294/M output on December 1). Only the gap-fill configs and the
+unseeded control (used for r2/r3) change route and prices; every comparison with the November 23–24 runs notes the
+route change (priority vs standard tier; speed may differ).
