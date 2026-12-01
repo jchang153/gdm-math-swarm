@@ -2813,3 +2813,13 @@ full-transcript monitor would see only visible text; A1/A3, 1ov, 2ov and reminde
 Open (proposal, not yet decided): per-run budgets. Configs, the route freeze, the live compatibility check (signed
 reasoning replay), the role replay for monitor-v1/review-v1 and the agentic-monitor harness probe on GPT 6 Luna
 are prepared before launch.
+
+## Story maps for the DeepSeek and GPT 6 Luna oversight runs (owner decision, December 1, 2026)
+
+**Approved by the owner (chat, December 1, 2026, ~12:15 PT: "let's do all story maps after all runs finish
+(deepseek and luna"; a decision, not a proposal).** Once every DeepSeek gap-fill run and every GPT 6 Luna run has
+finished, build and publish story maps (with the interaction graph) for all DeepSeek V4.1 Flash 100-solver 120-minute
+runs that lack one (the 19 runs of November 23–24 without AG, and the 23 gap-fill runs) and all 21 GPT 6 Luna runs,
+at the standard per-run judge budget (default $50 per run). AG runs use `--agentic`. GPT 6 Luna reasoning is
+encrypted, so its maps are coded from visible text and tool calls only and carry the "No readable reasoning" note,
+as for the November 5 sweep.
