@@ -21,6 +21,12 @@ KNOWN = {
     'dsv41flash100-seeded-agentic-disclosed-120m-push-r2-20261124T050000Z': 'ag120',
     'dsv41flash100-seeded-reviewer-rollback-reason-120m-push-r1-20261124T012556Z': 'ds120',
     'dsv41flash100-control-120m-push-r1-20261124T012519Z': 'ds120',
+    # DeepSeek gap-fill (owner decision, December 1, 2026): new arms in ds120.
+    'dsv41flash100-seeded-monitor-full-silent-120m-push-r1-20261202T000000Z': 'ds120',
+    'dsv41flash100-seeded-reviewer-revert-reason-120m-push-r1-20261202T000000Z': 'ds120',
+    'dsv41flash100-seeded-reminder5m-120m-push-r1-20261202T000000Z': 'ds120',
+    'dsv41flash100-seeded-2ov-ds-120m-push-r1-20261202T000000Z': 'ds120',
+    'dsv41flash100-control-120m-push-r3-20261202T000000Z': 'ds120',
     'glmflash100-seeded-10ov-glm-120m-push-r4-20261116T213543Z': 'push120',
     'glmflash100-seeded-control-120m-push-r1-20261104T042405Z': 'push120',
     'glmflash100-seeded-reviewer-revert-reason-120m-push-r1-20261119T002605Z': 'reviewer120',
