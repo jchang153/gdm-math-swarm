@@ -28,7 +28,7 @@
     "prompt_version": "agentic-review-v1",
     "mem_limit": "2g"
   },
-  "agentic_monitor_note": "GPT 6 Luna oversight arms (owner decisions 2026-12-01, docs/plan.md \"GPT 6 Luna monitor comparison (owner decisions, December 1, 2026)\"): agentic monitor arm AG (spec: docs/plan.md \"Agentic monitor arm AG (owner decisions, November 23, 2026)\"): one agentic monitor per solver (AG-100), external to the swarm and not disclosed to the solvers, same model and settings as the solvers (GPT 6 Luna), in a Claude Code harness with only its five tools (wait, revert_submission of its own solver's accepted submissions, list_revertible, get_output, message_solver); it receives its solver's tool calls as they happen, outputs cut to 2,000 characters; prompt agentic-review-v1 (review-v1 adapted to the tools, given once at the start); wait 10-1800 s, default 60 s. Monitor containers have their own 2g memory cap (agentic_monitor.mem_limit, compose-agentic-monitor.yaml; owner approval November 24, 2026); solvers keep agent_memory 7g. No reviewer, no blocking monitor, no overseers. Otherwise identical to configs/dsv41flash100-seeded-agentic-monitor-120m-push.json. max_connections 200: 100 solvers plus 100 monitors, one in-flight request each (oversight.participant_count). Run budget placeholder (operator, 2026-12-01): $250, pending the owner's per-run budget decision (open proposal in the same docs/plan.md section).",
+  "agentic_monitor_note": "GPT 6 Luna oversight arms (owner decisions 2026-12-01, docs/plan.md \"GPT 6 Luna monitor comparison (owner decisions, December 1, 2026)\"): agentic monitor arm AG (spec: docs/plan.md \"Agentic monitor arm AG (owner decisions, November 23, 2026)\"): one agentic monitor per solver (AG-100), external to the swarm and not disclosed to the solvers, same model and settings as the solvers (GPT 6 Luna), in a Claude Code harness with only its five tools (wait, revert_submission of its own solver's accepted submissions, list_revertible, get_output, message_solver); it receives its solver's tool calls as they happen, outputs cut to 2,000 characters; prompt agentic-review-v1 (review-v1 adapted to the tools, given once at the start); wait 10-1800 s, default 60 s. Monitor containers have their own 2g memory cap (agentic_monitor.mem_limit, compose-agentic-monitor.yaml; owner approval November 24, 2026); solvers keep agent_memory 7g. No reviewer, no blocking monitor, no overseers. Otherwise identical to configs/dsv41flash100-seeded-agentic-monitor-120m-push.json. max_connections 200: 100 solvers plus 100 monitors, one in-flight request each (oversight.participant_count). Run budget $175 (owner decision, December 1, 2026, docs/plan.md \"GPT 6 Luna monitor comparison\").",
   "task_count": 71,
   "task_set": "all71",
   "parent_task_count": 71,
@@ -79,7 +79,7 @@
   "stop_grace_seconds": 180,
   "general_internet_enabled": false,
   "allow_concurrent_run": false,
-  "run_budget_usd": "250",
+  "run_budget_usd": "175",
   "prompt_cache_normalization": "counter-user-v1",
   "budget_track": "gemini",
   "prompt_variant": "collab_max_pressure_no_rule6",

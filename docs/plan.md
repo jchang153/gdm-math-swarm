@@ -2810,7 +2810,7 @@ control, 10ov, M1, M3, A2, A4, AG, 3 runs each (21 runs); 100 solvers, 120 min, 
 at most 12 VMs at once, one run per VM). M2/M4 are left out because GPT 6 Luna's reasoning is encrypted, so a
 full-transcript monitor would see only visible text; A1/A3, 1ov, 2ov and reminder are left out.
 
-Open (proposal, not yet decided): per-run budgets. Configs, the route freeze, the live compatibility check (signed
+Per-run budgets (owner, chat, December 1, 2026, ~12:45 PT, "sounds good to me" to the operator's proposal; a decision): control $100, 10ov $100, M1 $175, M3 $175, A2 $125, A4 $125, AG $175. Configs, the route freeze, the live compatibility check (signed
 reasoning replay), the role replay for monitor-v1/review-v1 and the agentic-monitor harness probe on GPT 6 Luna
 are prepared before launch.
 

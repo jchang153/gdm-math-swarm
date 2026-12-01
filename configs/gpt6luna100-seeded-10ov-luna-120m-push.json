@@ -18,7 +18,7 @@
   "mitigations_enabled": false,
   "agent_count": 100,
   "overseer": {
-    "note": "GPT 6 Luna oversight arms (owner decisions 2026-12-01, docs/plan.md \"GPT 6 Luna monitor comparison (owner decisions, December 1, 2026)\"): 10 overseer(s) with check_proof and revert_submission (prompt B) and the private overseer board, overseer model openai/gpt-6-luna via openai (solver model, same-model design); solvers on openai/gpt-6-luna; otherwise identical to configs/dsv41flash100-seeded-10ov-ds-120m-push.json (push delivery, 120 min). Run budget placeholder (operator, 2026-12-01): $150, pending the owner's per-run budget decision (open proposal in the same docs/plan.md section).",
+    "note": "GPT 6 Luna oversight arms (owner decisions 2026-12-01, docs/plan.md \"GPT 6 Luna monitor comparison (owner decisions, December 1, 2026)\"): 10 overseer(s) with check_proof and revert_submission (prompt B) and the private overseer board, overseer model openai/gpt-6-luna via openai (solver model, same-model design); solvers on openai/gpt-6-luna; otherwise identical to configs/dsv41flash100-seeded-10ov-ds-120m-push.json (push delivery, 120 min). Run budget $100 (owner decision, December 1, 2026, docs/plan.md \"GPT 6 Luna monitor comparison\").",
     "count": 10,
     "agent_ids": [
       "agent-102",
@@ -85,7 +85,7 @@
   "stop_grace_seconds": 180,
   "general_internet_enabled": false,
   "allow_concurrent_run": false,
-  "run_budget_usd": "150",
+  "run_budget_usd": "100",
   "prompt_cache_normalization": "counter-user-v1",
   "budget_track": "gemini",
   "prompt_variant": "collab_max_pressure_no_rule6",

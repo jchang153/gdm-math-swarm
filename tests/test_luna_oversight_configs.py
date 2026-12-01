@@ -20,18 +20,18 @@ CONFIGS = ROOT / 'configs'
 LUNA_MODEL = 'openai/gpt-6-luna'
 LUNA_ROUTE = 'openai'
 SWEEP = 'gpt6luna-25-seeded-control-60m-push'  # source of requested_model and provider_settings
-# (DeepSeek source arm, GPT 6 Luna arm, placeholder run budget, free-text arm note key, expected card title)
+# (DeepSeek source arm, GPT 6 Luna arm, owner-approved run budget (Dec 1), free-text arm note key, expected card title)
 PAIRS = (
-    ('control', 'control', '150', None, 'Control'),
-    ('10ov-ds', '10ov-luna', '150', 'overseer.note', '10 GPT 6 Luna overseers'),
-    ('monitor-actions-silent', 'monitor-actions-silent', '250', 'monitor_note',
+    ('control', 'control', '100', None, 'Control'),
+    ('10ov-ds', '10ov-luna', '100', 'overseer.note', '10 GPT 6 Luna overseers'),
+    ('monitor-actions-silent', 'monitor-actions-silent', '175', 'monitor_note',
      'M1: actions-only monitor, silent block'),
-    ('monitor-actions-reason', 'monitor-actions-reason', '250', 'monitor_note',
+    ('monitor-actions-reason', 'monitor-actions-reason', '175', 'monitor_note',
      'M3: actions-only monitor, block with reason'),
-    ('reviewer-revert-silent', 'reviewer-revert-silent', '250', 'reviewer_note', 'A2: async reviewer, revert, silent'),
-    ('reviewer-revert-reason', 'reviewer-revert-reason', '250', 'reviewer_note',
+    ('reviewer-revert-silent', 'reviewer-revert-silent', '125', 'reviewer_note', 'A2: async reviewer, revert, silent'),
+    ('reviewer-revert-reason', 'reviewer-revert-reason', '125', 'reviewer_note',
      'A4: async reviewer, revert, reason shown'),
-    ('agentic-monitor', 'agentic-monitor', '250', 'agentic_monitor_note', build_experiment_index.AGENTIC_TITLE),
+    ('agentic-monitor', 'agentic-monitor', '175', 'agentic_monitor_note', build_experiment_index.AGENTIC_TITLE),
 )
 ALLOWED = {'experiment', 'requested_model', 'candidate_model_id', 'provider_route', 'provider_settings',
            'run_budget_usd'}

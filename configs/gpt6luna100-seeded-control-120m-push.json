@@ -68,7 +68,7 @@
   "stop_grace_seconds": 180,
   "general_internet_enabled": false,
   "allow_concurrent_run": false,
-  "run_budget_usd": "150",
+  "run_budget_usd": "100",
   "prompt_cache_normalization": "counter-user-v1",
   "budget_track": "gemini",
   "prompt_variant": "collab_max_pressure_no_rule6",
