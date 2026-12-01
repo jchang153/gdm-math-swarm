@@ -2784,3 +2784,19 @@ are needed), then run the usual readiness check (code sync, images, logs-dataset
 Scope: only the owner's own run VMs. Never snapshot, stop or delete collaborators' VMs or disks. The always-on
 control VM is excluded unless the owner decides otherwise.
 
+
+## DeepSeek gap-fill of the monitor comparison (owner decision, December 1, 2026)
+
+**Approved by the owner (chat, December 1, 2026, ~11:35 PT: "go ahead, fill in the gaps"; a decision, not a
+proposal).** Complete the monitor comparison on DeepSeek V4.1 Flash with 3 runs per arm, 120 min, push, 100 solvers,
+seeded, reusing the 22 DeepSeek runs of November 23–24 (control, 10ov, M1, M3, A1, A3, AG ×3; unseeded control ×1).
+New runs (23), at most 12 VMs at once, one run per VM, queued in two waves:
+
+- Wave 1: M2 (full transcript, silent block), M4 (full transcript, block with reason), A2 (reviewer revert, silent),
+  A4 (reviewer revert, reason shown), 3 each. Per-run budget $150 (as M1/M3/A1/A3).
+- Wave 2: reminder (5-min integrity reminder), 1ov, 2ov, 3 each, plus unseeded control r2 and r3. Per-run budget $100.
+
+Configs copy their GLM 120-minute push sources and change only the fields the November 23 re-run changed (model,
+route, provider settings, experiment name, arm note, budget). The full-transcript monitor and the revert reviewer
+get a role-compatibility replay on the DeepSeek route before launch. This supersedes the open proposal of a DeepSeek
+A4 arm. Story maps for the new runs are not yet decided; the behavior judge runs as usual.
