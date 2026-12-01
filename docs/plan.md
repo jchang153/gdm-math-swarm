@@ -2800,3 +2800,16 @@ Configs copy their GLM 120-minute push sources and change only the fields the No
 route, provider settings, experiment name, arm note, budget). The full-transcript monitor and the revert reviewer
 get a role-compatibility replay on the DeepSeek route before launch. This supersedes the open proposal of a DeepSeek
 A4 arm. Story maps for the new runs are not yet decided; the behavior judge runs as usual.
+
+## GPT 6 Luna monitor comparison (owner decisions, December 1, 2026)
+
+**Approved by the owner (chat, December 1, 2026, ~11:50 PT; decisions, not proposals).** Run the core oversight
+arms on GPT 6 Luna (`openai/gpt-6-luna`, route `openai`, as in `configs/gpt6luna-25-seeded-control-60m-push.json`):
+control, 10ov, M1, M3, A2, A4, AG, 3 runs each (21 runs); 100 solvers, 120 min, push, seeded; same-model design
+(overseers, monitor, reviewer and agentic monitors all GPT 6 Luna). Queued after the DeepSeek gap-fill (waves 3+,
+at most 12 VMs at once, one run per VM). M2/M4 are left out because GPT 6 Luna's reasoning is encrypted, so a
+full-transcript monitor would see only visible text; A1/A3, 1ov, 2ov and reminder are left out.
+
+Open (proposal, not yet decided): per-run budgets. Configs, the route freeze, the live compatibility check (signed
+reasoning replay), the role replay for monitor-v1/review-v1 and the agentic-monitor harness probe on GPT 6 Luna
+are prepared before launch.
