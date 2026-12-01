@@ -27,6 +27,10 @@ KNOWN = {
     'dsv41flash100-seeded-reminder5m-120m-push-r1-20261202T000000Z': 'ds120',
     'dsv41flash100-seeded-2ov-ds-120m-push-r1-20261202T000000Z': 'ds120',
     'dsv41flash100-control-120m-push-r3-20261202T000000Z': 'ds120',
+    # GPT 6 Luna oversight arms (owner decisions, December 1, 2026): their own series, AG included.
+    'gpt6luna100-seeded-agentic-monitor-120m-push-r1-20261203T000000Z': 'luna120',
+    'gpt6luna100-seeded-10ov-luna-120m-push-r2-20261203T000000Z': 'luna120',
+    'gpt6luna100-seeded-control-120m-push-r3-20261203T000000Z': 'luna120',
     'glmflash100-seeded-10ov-glm-120m-push-r4-20261116T213543Z': 'push120',
     'glmflash100-seeded-control-120m-push-r1-20261104T042405Z': 'push120',
     'glmflash100-seeded-reviewer-revert-reason-120m-push-r1-20261119T002605Z': 'reviewer120',

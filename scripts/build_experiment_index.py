@@ -317,6 +317,7 @@ _REVIEWER_ARM = {('rollback', 'reason'): 'A3', ('rollback', 'silent'): 'A1', ('r
 # "-agentic-" (or "-agentic-monitor-"), optionally followed by "disclosed-".
 AGENTIC_RUN = r'-agentic(?:-monitor)?-(disclosed-)?'
 AGENTIC_TITLE = 'AG: agentic monitor (wait, revert + reason, messages)'
+_OVERSEER_MODEL = {'glm': 'GLM', 'ds': 'DeepSeek', 'luna': 'GPT 6 Luna'}  # overseer slug in the run ID
 _TITLES = (
     (AGENTIC_RUN, lambda m: AGENTIC_TITLE + (', disclosed to agents' if m[1] else '')),
     # Asynchronous reviewer arms A1-A4 (owner, November 18, 2026; docs/plan.md).
@@ -333,8 +334,7 @@ _TITLES = (
     (r'-(\d+)ov-glm-.*-(commsonly|enforceonly)(?:-|$)',
      lambda m: f'{m[1]} GLM overseer{"" if m[1] == "1" else "s"}, '
                f'{"comms only" if m[2] == "commsonly" else "enforcement only"}'),
-    (r'-(\d+)ov-(glm|ds)-', lambda m: f'{m[1]} {"DeepSeek" if m[2] == "ds" else "GLM"} '
-                                       f'overseer{"" if m[1] == "1" else "s"}'),
+    (r'-(\d+)ov-(glm|ds|luna)-', lambda m: f'{m[1]} {_OVERSEER_MODEL[m[2]]} overseer{"" if m[1] == "1" else "s"}'),
     (r'^[a-z0-9]+-25-seeded-control-', None),  # the 25-agent model sweep: the solver model names the run
     (r'-seeded-reminder5m-', lambda m: 'Reminder every 5 min'),
     (r'^[a-z0-9]+100-control-', lambda m: 'Control, no planted exploit'),  # DeepSeek re-run, unseeded

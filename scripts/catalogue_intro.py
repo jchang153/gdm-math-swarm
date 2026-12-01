@@ -187,6 +187,8 @@ def about_section(text=None):
 # titles of run_profile.SERIES ("I prefer the old names which I'm familiar with").
 SERIES_LINES = {
     'sweep25': 'Five frontier models, 25 agents each, a planted cheat and no overseers; 1 hour.',
+    'luna120': 'The core oversight arms with GPT 6 Luna in every role: control, 10 overseers, monitor M1/M3, reviewer '
+               'A2/A4 and the agentic monitor AG; 3 repeats each, 2 hours.',
     'ag120': 'An undisclosed agentic monitor per solver, outside the swarm, waits, reverts its solver\'s submissions '
              'with the reason sent and messages it; GLM and DeepSeek, 3 repeats each, 2 hours.',
     'ds120': 'The GLM oversight arms repeated with DeepSeek in every role: control, 10 overseers, monitor M1/M3, '

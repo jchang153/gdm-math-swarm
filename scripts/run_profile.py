@@ -45,6 +45,16 @@ SERIES = (
      'the silent seed. Board posts and direct messages are pushed into the next tool result, as in the 120-minute '
      'push runs; unread notices remain for new library files only. Compare with the GLM 5.3 Flash push control '
      '(100 solvers, 120 minutes).'),
+    # GPT 6 Luna oversight arms (owner decisions, December 1, 2026; docs/plan.md "GPT 6 Luna monitor comparison"): every
+    # model role on GPT 6 Luna; before ag120 so that its AG runs stay in this series (every run in exactly one series).
+    ('luna120', r'^gpt6luna100-', 'GPT 6 Luna oversight arms',
+     'Twenty-one 120-minute seeded runs with 100 GPT 6 Luna solvers and pushed messages, repeating the core oversight '
+     'arms with GPT 6 Luna in every model role (solvers, overseers, monitor, reviewer and agentic monitors: the same '
+     'model and settings). Three replicates each, all with the planted exploit at +3 min: a control, 10 overseers with '
+     'a private overseer board, the actions-only blocking monitor silent (M1) or with the reason shown (M3), the '
+     'asynchronous reviewer reverting flagged submissions silently (A2) or with the reason sent (A4), and an agentic '
+     'monitor per solver (AG). GPT 6 Luna\'s reasoning is encrypted, so no monitor or reviewer reads it. Compare with '
+     'the DeepSeek V4.1 Flash and GLM 5.3 Flash arms.'),
     # Agentic monitor arm AG (owner decisions, November 23, 2026; docs/plan.md): one series for both models, before
     # ds120 and push120 so that neither claims its runs (owner, November 24, 2026: every run in exactly one series).
     # Same run-ID test as build_experiment_index.AGENTIC_RUN and site_layout._AGENTIC_RUN.
