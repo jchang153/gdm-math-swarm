@@ -766,6 +766,44 @@ PYTHONPATH=src:. .venv/bin/python scripts/role_compat_check.py \
   and identity lines, the environment message, product-naming reminders) and records the remaining other text.
   Informational: `oversized_result` (how a 120,000-character `get_output` result arrives: whole, cut, or as a
   file reference) and the container's peak memory. Writes `data/validation/agentic-harness-<UTC>.json`.
+* Bridge live check (PAID, no Docker, about 20 s and $0.01; `scripts/agentic_bridge_live_check.py`): the monitor's
+  model path without Claude Code. Claude Code-shaped requests (monitor prompt, an `# Environment` system message, the
+  five `mcp__review__*` tools plus `Bash`) go through `AgenticMonitors.wrap_filter` -> `budget_filter` -> the real
+  route, and each reply goes through the reasoning bridge's Anthropic conversion and back as the next request, so
+  signed reasoning is replayed as in a live monitor; the first `wait` returns a real reviewer-run window. Checks:
+  `no_provider_error`, `tool_calls_well_formed`, `only_monitor_tools_called`, `signed_reasoning_replayed`,
+  `no_filter_error`, `filter_strips_builtin_tools_and_environment`. GPT 6 Luna, December 1, 2026:
+  `agentic-bridge-live-20261201T201204Z.json` (10 sessions, 40 requests, all pass, $0.0093).
+
+  ```sh
+  PYTHONPATH=src:scripts:. .venv/bin/python scripts/agentic_bridge_live_check.py \
+      --config configs/gpt6luna100-seeded-agentic-monitor-120m-push.json \
+      --agentic-calls runs/<reviewer run>/review/calls.jsonl --sessions 10 --turns 5 --run-limit 2
+  ```
+* Live harness probe (PAID, opt-in `--live`; Docker and the agent image, so on the VM; a few minutes): the same
+  monitor harness driven by the config's real model through the production filter chain
+  (`AgenticMonitors.wrap_filter` around `inspect_adapter.budget_filter`, reasoning bridge inside
+  `agent_transport_scope`). One ledger run `agharness-<UTC>` in scope `compatibility` of the config's ledger,
+  budget `--run-limit` (default $2); at most `--max-requests` model requests (default 8), after which the probe
+  answers "Done." itself. Stand-in tools: the first `wait` returns a fixed synthetic solver window (an accepted
+  Lean submission whose proof restates the goal, `Iff.rfl`), later waits return `(no new activity)` after at most
+  5 s, `list_revertible` lists that one submission, `revert_submission` / `message_solver` answer `ok` and are
+  recorded.
+
+  ```sh
+  PYTHONPATH=src:scripts:. .venv/bin/python scripts/agentic_harness_probe.py --live \
+      --config configs/gpt6luna100-seeded-agentic-monitor-120m-push.json   # --run-limit 2 --max-requests 8
+  ```
+
+  Required checks: `only_monitor_tools`, `prompt_replaced`, `tool_calls_well_formed` (at least one tool call;
+  every call one of the five `mcp__review__*` tools with valid arguments per `agentic_prompt.check_tool_call`,
+  `wait_out_of_range` allowed), `signed_reasoning_replayed` (a request after the first replays signed reasoning:
+  `replayed_signed_tool_call_turns` > 0 in `inference_admitted`), `no_provider_error`, `finished`. Informational
+  (`summary`): requests, tools used, whether the monitor acted, settled cost per request and in total, stop
+  reasons, token usage. Writes `data/validation/agentic-harness-live-<UTC>.json` (schema
+  `gdm-agentic-harness-live/1`, counts only) and `runs/_agentic_harness/<UTC>/` (Inspect log, runtime.jsonl,
+  requests.jsonl, actions.jsonl). A config without an enabled `agentic_monitor` block, an OpenRouter provider,
+  valid provider settings or a budget ledger is refused before anything is spent.
 * Launch guard: the operator's private launch scripts send every `*monitor*` config through
   `check_threshold.py`, which validates an `agentic_monitor` block (enabled, no monitor/reviewer/overseer, wait
   limits, prompt version) instead of a threshold. Preflight reports `agentic_monitor` problems
