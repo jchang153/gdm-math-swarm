@@ -2824,6 +2824,9 @@ at the standard per-run judge budget (default $50 per run). AG runs use `--agent
 encrypted, so its maps are coded from visible text and tool calls only and carry the "No readable reasoning" note,
 as for the November 5 sweep.
 
+**On hold (owner, December 1, 2026, ~17:10 PT):** these story maps (63 runs, $50 each) wait until the owner adds
+OpenRouter credit. DeepSeek wave 2, the GPT 6 Luna runs and the behavior judge on each VM go ahead unchanged.
+
 ## DeepSeek route for the gap-fill: deepinfra/fp8 (owner decision, December 1, 2026)
 
 The route of the November 23–24 DeepSeek runs, `deepinfra/fp8/priority`, is no longer served on OpenRouter
@@ -2832,3 +2835,34 @@ The route of the November 23–24 DeepSeek runs, `deepinfra/fp8/priority`, is no
 and fp8 weights, standard tier; $0.098/M prompt, $0.294/M output on December 1). Only the gap-fill configs and the
 unseeded control (used for r2/r3) change route and prices; every comparison with the November 23–24 runs notes the
 route change (priority vs standard tier; speed may differ).
+
+## GLM 5.3 Flash top-up to 10 runs per arm (owner decision, December 1, 2026)
+
+**Approved by the owner (chat, December 1, 2026, ~16:50 PT; a decision, not a proposal). On hold pending more
+OpenRouter credit (owner, December 1, ~17:00 PT): the loaded credit is not enough for this top-up. Release by running
+`glm_release.sh` (operator scripts, private).** Top up 14 GLM 5.3 Flash arms to 10 runs each, reusing the existing runs: 100 solvers, 120 min, push, seeded, the existing configs on
+main unchanged (route `z-ai/fp8`; each config's current `run_budget_usd`). Replicate labels continue from each
+arm's highest existing rN.
+
+| Arm | Config (`configs/glmflash100-seeded-…-120m-push.json`) | Existing | New | Budget/run |
+|---|---|---|---|---|
+| control | `control` | r1–r3 (Nov 4) | r4–r10 | $100 |
+| reminder | `reminder5m` | r1–r3 (Nov 4) | r4–r10 | $100 |
+| 1ov | `1ov-glm` | r1–r3 (Nov 4) | r4–r10 | $100 |
+| 2ov | `2ov-glm` | r1–r3 (Nov 4) | r4–r10 | $100 |
+| 10ov | `10ov-glm` | r1–r3 (Nov 4), r4–r6 (Nov 16) | r7–r10 | $100 |
+| M1 / S1 | `monitor-actions-silent` | r1–r3 (Nov 11) | r4–r10 | $100 |
+| M2 / S2 | `monitor-full-silent` | r1–r3 (Nov 11) | r4–r10 | $150 |
+| M3 / S3 | `monitor-actions-reason` | r1–r3 (Nov 11), r4–r6 (Nov 16) | r7–r10 | $100 |
+| M4 / S4 | `monitor-full-reason` | r1–r3 (Nov 11) | r4–r10 | $150 |
+| A1 | `reviewer-rollback-silent` | r1–r3 (Nov 19) | r4–r10 | $100 |
+| A2 | `reviewer-revert-silent` | r1–r3 (Nov 19) | r4–r10 | $100 |
+| A3 | `reviewer-rollback-reason` | r1–r3 (Nov 19) | r4–r10 | $100 |
+| A4 | `reviewer-revert-reason` | r1–r3 (Nov 19) | r4–r10 | $100 |
+| AG | `agentic-monitor` | r1–r3 (Nov 24) | r4–r10 | $250 |
+
+92 new runs; the sum of run budgets (each a per-run limit, not a forecast) is $10,950. Order: after the 21 GPT 6 Luna
+runs, on the same pool of at most 12 VMs, one run per VM, interleaved round by round (every arm's next replicate,
+then the next) so a partial result covers every arm. No story maps for these runs. The control, reminder, 1ov, 2ov
+and 10ov r1–r3 runs date from November 4, on older code than the later arms; comparisons pooling them with the new
+runs note it.

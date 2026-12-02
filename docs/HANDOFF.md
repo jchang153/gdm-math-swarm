@@ -2485,6 +2485,24 @@ is being merged into main via `collab-env`.
     run or is snapshotted and deleted (docs/plan.md, "Snapshot and delete run VMs after each batch"). GPT 6 Luna runs
     join the queue once their compatibility checks pass. Story maps follow after all DeepSeek and GPT 6 Luna runs finish.
 
+60. **ON HOLD (approved 2026-12-01 ~16:50 PT): GLM 5.3 Flash top-up to 10 runs per arm** (docs/plan.md, "GLM 5.3 Flash
+    top-up to 10 runs per arm"). Approved Dec 1; on hold pending more OpenRouter credit (owner, Dec 1 ~17:00 PT);
+    release by running `glm_release.sh`. 92 runs on the 14 GLM 120-minute push arms (control, reminder, 1ov, 2ov, 10ov,
+    M1-M4, A1-A4, AG), existing configs unchanged; r4-r10 for each arm, r7-r10 for 10ov and M3 (which have r1-r6).
+    Queued after the 21 GPT 6 Luna runs on the same pool (at most 12 VMs), interleaved round by round; no story maps.
+    Checks Dec 1: unit tests 1928/1931 (3 failures unrelated to these configs: test_real_archived_route_freeze_...
+    picks the Dec 1 DeepSeek freeze against the pilot config; a local state/gemini-budget.sqlite trips a runtime test;
+    a site-nav diff in test_run_clock_maintenance); the monitor/AG threshold guard passes; route `z-ai/fp8` (Z.AI) still
+    served, prices unchanged since Nov 19 ($0.15/M prompt, $0.50/M output; unpaid catalog freeze, $0). Existing runs:
+    local, HF logs dataset and site agree, except that the site does not yet show the 12 GLM A1-A4 runs of Nov 19.
+    Queue lines and the release watcher are in the private operator dir (paths in HANDOFF.local.md); the watcher is
+    NOT running and no GLM line is in the live queue. To release: start it in screen `dsg-glm`; it waits for the Luna
+    on-VM check outcome, then appends the 92 lines to the end of the queue (collect.sh launches them as VMs free up).
+    If the queue has already drained, collect.sh retires each freed VM (snapshot and delete); once the pool is gone
+    and the loop has exited, a release also needs new VMs (create.sh) and a new collect loop.
+    Also ON HOLD until more credit (owner, Dec 1 ~17:10 PT): the story maps for the DeepSeek and GPT 6 Luna oversight
+    runs (63 runs, $50 each; docs/plan.md). DeepSeek wave 2, the Luna runs and the per-VM behavior judge go ahead.
+
 ## Next steps / open items
 
 - **Deferred (owner, 2026-11-29 PT): revert-only overseers with push delivery.** Revert-only ("enforceonly")
