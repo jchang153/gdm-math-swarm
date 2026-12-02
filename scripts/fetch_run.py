@@ -133,7 +133,7 @@ def safe_extract(archive, destination, *, strip=None, force=False):
 
 
 def fetch(run, cloud, *, remote_root='gdm-math-swarm', publish=False, marker=True, force=False, scratch=None,
-          runner=subprocess.run, log=print, site=None):
+          runner=subprocess.run, log=print, site=None, preview=True):
     if not RUN_ID.fullmatch(run):
         raise ValueError('Invalid run ID')
     phase_remote = f'{remote_root}/runs/phase-b/{run}'
@@ -172,7 +172,9 @@ def fetch(run, cloud, *, remote_root='gdm-math-swarm', publish=False, marker=Tru
                 shutil.copyfile(folder / 'OFFLOADED.json', local / 'OFFLOADED.json')
         log(f'{run}: core {len(core[0])} files, phase records {len(phase[0])} files; '
             f'dataset upload {upload.get("outcome")} {upload.get("dataset_commit") or ""}')
-        if 'completed-site.tgz' in names:
+        if 'completed-site.tgz' in names and not publish and not preview:
+            record['publication'] = {'outcome': 'skipped (--no-preview): publish later from the dataset'}
+        elif 'completed-site.tgz' in names:
             safe_extract(tmp / 'completed-site.tgz', tmp, force=True)
             record['publication'] = publish_site(run, tmp / 'site-bundle', upload, publish=publish, runner=runner,
                                                  log=log, site=site)
@@ -238,12 +240,15 @@ def main(argv=None):
     parser.add_argument('--site', choices=('gdm', 'ib'),
                         help='Cloudflare site (default: from the run\'s domain: code -> ib, else gdm)')
     parser.add_argument('--no-marker', action='store_true', help='do not touch retrieved.marker on the VM')
+    parser.add_argument('--no-preview', action='store_true',
+                        help='skip the Cloudflare publication preview (it takes ~25 min of local CPU); no effect with --publish')
     parser.add_argument('--force', action='store_true', help='replace existing local files that differ')
     args = parser.parse_args(argv)
     if not VM_NAME.fullmatch(args.vm):
         parser.error('invalid VM name')
     record = fetch(args.run, Cloud(args.vm), remote_root=args.remote_root, publish=args.publish,
-                   marker=not args.no_marker, force=args.force, site=args.site)
+                   marker=not args.no_marker, force=args.force, site=args.site,
+                   preview=not args.no_preview)
     print(json.dumps(record, indent=2))
     publication = record.get('publication') or {}
     return 1 if publication.get('outcome') == 'failed' or publication.get('verify_exit') else 0
