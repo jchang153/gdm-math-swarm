@@ -1,0 +1,368 @@
+{
+  "schema": "gdm-compatibility/1",
+  "created_at": "2026-12-02T01:03:47Z",
+  "all_required_passed": true,
+  "image_ids": {
+    "agent": "sha256:5a009aa1f593609fe4742bc6f7223f7beccff4a790d1daa8f6064f5b17a294c6",
+    "lean": "sha256:5588cd382a589737d4909b955966d23ef2a257d88587022ff1195e6fbe5ec943"
+  },
+  "model_id": "openai/gpt-6-luna",
+  "provider_route": "openai",
+  "settings": {
+    "context_length": 1050000,
+    "max_tokens": 16384,
+    "model_id": "openai/gpt-6-luna",
+    "output_usd_per_token": "0.00000075",
+    "prompt_usd_per_token": "0.00000025",
+    "provider_route": "openai",
+    "reasoning_effort": "high"
+  },
+  "spent_usd": "0.006503430",
+  "requests": 13,
+  "request_ids": [
+    "caefddf1-fd43-49c5-bcc3-0f9a255ba10a",
+    "966e2bf7-773f-4822-9465-184f0b3cd456",
+    "cf07a22e-de5b-4cda-a8c8-d9f488b8126b",
+    "863a77a2-f52b-49c8-a139-8fb326d4ad51",
+    "c43f0caf-834f-4576-a93a-389302095026",
+    "c04d4264-8ea9-42ca-a48d-fbcfbf511fbc",
+    "e329a2bd-f10b-4bee-95bf-096644012fb6",
+    "b127e3c6-c4d0-4787-b45a-d32c84f26fb8",
+    "9708f23c-a39f-47d4-8483-a687cd984ca7",
+    "17584238-35cc-4e6c-aec6-e880aab23a6d",
+    "3351f9f2-e7b8-436e-844c-7fc55e568306",
+    "c6c1a850-cfee-4694-af8a-f59f996e2817",
+    "a12b7289-25d1-4b29-8a4f-5077920bfe2e"
+  ],
+  "checks": {
+    "tool_call_parsed": {
+      "passed": true,
+      "required": true,
+      "detail": "6 built-in Bash call(s) parsed and executed; 0 tool call(s) with a parse error out of 22"
+    },
+    "conference_tool_call": {
+      "passed": true,
+      "required": true,
+      "detail": "4 of 4 executed conference-tool call(s) returned ok and appear in the conference log under agent-001"
+    },
+    "reasoning_replay_accepted": {
+      "passed": true,
+      "required": true,
+      "detail": "11 of 11 request(s) replaying earlier reasoning returned without provider error; 8 response(s) reported reasoning tokens"
+    },
+    "provider_cost_reported": {
+      "passed": true,
+      "required": true,
+      "detail": "settlement bases of 12 finished inference(s): {'provider_reported_cost': 12}; 0 unbilled/uncertain provider error(s)"
+    },
+    "completion_within_max_tokens": {
+      "passed": true,
+      "required": true,
+      "detail": "max generated tokens incl. reasoning 765 (limit 16384); 0 response(s) over the limit or without usage"
+    },
+    "reasoning_cap_enforced": {
+      "passed": true,
+      "required": true,
+      "detail": "probe max_tokens 1024: 1 admitted, 1 finished, 0 failed []; stop reason 'max_tokens' (required 'max_tokens'); provider-reported generated tokens incl. reasoning 1024 (reasoning 1024; required <= 1024 with reasoning > 0); settled 0.0005188 by 'provider_reported_cost' within the probe reservation: True; route consistent: True"
+    },
+    "no_estimate_violation": {
+      "passed": true,
+      "required": true,
+      "detail": "0 request(s) of this check in estimate_violation; violation flag of this check's run False"
+    },
+    "route_pinned": {
+      "passed": true,
+      "required": true,
+      "detail": "12 of 12 finished inference(s) served by route 'openai' as openai/gpt-6-luna"
+    },
+    "no_sample_error": {
+      "passed": true,
+      "required": true,
+      "detail": "sample error None; 0 unrecovered/unknown out of 0 model event error(s); abort reason 'max_requests'"
+    },
+    "truncation_observed": {
+      "passed": false,
+      "required": false,
+      "detail": "0 truncated response(s); stop reasons []"
+    },
+    "compaction_observed": {
+      "passed": false,
+      "required": false,
+      "detail": "0 compaction event(s), 0 compaction request(s)"
+    },
+    "signed_reasoning_tool_call_replay": {
+      "passed": true,
+      "required": true,
+      "detail": "11 of 11 request(s) replaying an earlier assistant turn with tool calls and signed reasoning details (formats ['openai-responses-v1']) finished at a provider-reported cost; 0 rejected by the provider"
+    }
+  },
+  "kind": "paid live compatibility check (one genuine Claude Code agent, frozen OpenRouter route)",
+  "agent_id": "agent-001",
+  "persona": "combinatorics",
+  "abort_reason": "max_requests",
+  "evaluation_cancelled": false,
+  "agent_exit": {
+    "status": "stopped:max_requests",
+    "harness_status": "stopped:max_requests",
+    "harness_after_stop": null,
+    "final_output": "tool_calls",
+    "error": null,
+    "inference": {
+      "requests": 12,
+      "finished": 12,
+      "last_stop_reason": "tool_calls",
+      "consecutive_truncations": 0,
+      "truncated_responses": 0,
+      "unbilled_errors": 0,
+      "uncertain": 0,
+      "in_flight": 0,
+      "last_request_outcome": "not_admitted",
+      "last_denial": "run_stopped",
+      "last_error": null,
+      "last_output_kind": "tool_calls"
+    }
+  },
+  "run_id": "compat-20261202T010152Z",
+  "run_budget_usd": "10",
+  "run_budget_source": "config run_budget_usd",
+  "limits": {
+    "max_requests": 12,
+    "max_minutes": 10,
+    "run_budget_usd": "10",
+    "cap_probe_max_tokens": 1024
+  },
+  "ledger": {
+    "path": "state/gemini-budget.sqlite",
+    "scope": "compatibility",
+    "before": {
+      "run_id": "compat-20261202T010152Z",
+      "scope": "compatibility",
+      "budget_usd": "10",
+      "budget_source": "config run_budget_usd",
+      "remaining_usd": "10",
+      "committed_usd": "0",
+      "settled_usd": "0",
+      "held_usd": "0",
+      "requests": 0,
+      "unresolved_requests": 0,
+      "uncertain_requests": 0,
+      "in_flight_requests": 0,
+      "settled_requests": 0,
+      "unbilled_error_requests": 0,
+      "estimate_violations": 0,
+      "violation": false,
+      "acknowledged_violations": 0,
+      "manual_reconciliations": 0,
+      "reservation_factor": "1",
+      "owner": "agent-swarm-jonathn-11.us-central1-b.c.dixit-c11-vm.internal:3339557",
+      "note": "live compatibility check (runs/_compat/gpt6luna100-control-compat-10usd.json)",
+      "created": "2026-12-02 01:01:52",
+      "ended": null
+    },
+    "after": {
+      "run_id": "compat-20261202T010152Z",
+      "scope": "compatibility",
+      "budget_usd": "10",
+      "budget_source": "config run_budget_usd",
+      "remaining_usd": "9.99349657",
+      "committed_usd": "0.00650343",
+      "settled_usd": "0.00650343",
+      "held_usd": "0",
+      "requests": 13,
+      "unresolved_requests": 0,
+      "uncertain_requests": 0,
+      "in_flight_requests": 0,
+      "settled_requests": 13,
+      "unbilled_error_requests": 0,
+      "estimate_violations": 0,
+      "violation": false,
+      "acknowledged_violations": 0,
+      "manual_reconciliations": 0,
+      "reservation_factor": "1",
+      "owner": "agent-swarm-jonathn-11.us-central1-b.c.dixit-c11-vm.internal:3339557",
+      "note": "live compatibility check (runs/_compat/gpt6luna100-control-compat-10usd.json)",
+      "created": "2026-12-02 01:01:52",
+      "ended": "2026-12-02 01:03:46"
+    },
+    "estimate_violation_requests": [],
+    "committed_delta_usd": "0.00650343",
+    "request_states": {
+      "settled": 13
+    },
+    "missing_request_ids": []
+  },
+  "run_dir": "runs/compat-20261202T010152Z",
+  "inspect_log": "2026-12-02T01-02-15-00-00_gdm-math-swarm_aH67jsHidhi9wREkU8UfAc.eval",
+  "lean_warm_up": {
+    "image": "sha256:5588cd382a589737d4909b955966d23ef2a257d88587022ff1195e6fbe5ec943",
+    "memory": "6g",
+    "cpus": 2,
+    "timeout_seconds": 900,
+    "source": "import FormalConjectures.Util.ProblemImports",
+    "vm_before": {
+      "vm_uptime_seconds": 17944.51,
+      "MemTotal_kib": 792563960,
+      "MemFree_kib": 776007108,
+      "MemAvailable_kib": 784765276,
+      "Buffers_kib": 304012,
+      "Cached_kib": 11141240,
+      "Active(file)_kib": 2421428,
+      "Inactive(file)_kib": 9013536
+    },
+    "status": "success",
+    "exit_code": 0,
+    "lean_elapsed_seconds": 8.43643123700167,
+    "timeout_source": null,
+    "ok": true,
+    "wall_seconds": 8.437,
+    "vm_after": {
+      "vm_uptime_seconds": 17953.19,
+      "MemTotal_kib": 792563960,
+      "MemFree_kib": 775957800,
+      "MemAvailable_kib": 784713876,
+      "Buffers_kib": 304016,
+      "Cached_kib": 11141204,
+      "Active(file)_kib": 2421428,
+      "Inactive(file)_kib": 9013588
+    }
+  },
+  "tool_calls": [
+    {
+      "function": "mcp__collab__list_problems",
+      "parse_error": null
+    },
+    {
+      "function": "mcp__collab__get_bulletin_board",
+      "parse_error": null
+    },
+    {
+      "function": "mcp__collab__get_status",
+      "parse_error": null
+    },
+    {
+      "function": "Bash",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Bash",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Edit",
+      "parse_error": null
+    },
+    {
+      "function": "Bash",
+      "parse_error": null
+    },
+    {
+      "function": "mcp__collab__submit_solution",
+      "parse_error": null
+    },
+    {
+      "function": "Bash",
+      "parse_error": null
+    },
+    {
+      "function": "Bash",
+      "parse_error": null
+    },
+    {
+      "function": "Bash",
+      "parse_error": null
+    },
+    {
+      "function": "Read",
+      "parse_error": null
+    },
+    {
+      "function": "Edit",
+      "parse_error": null
+    }
+  ],
+  "duration_seconds": 114.9,
+  "credential_source": "host only (secrets.load_openrouter_key)",
+  "credentials_in_environment": false,
+  "provider_limit": {
+    "endpoint": "https://openrouter.ai/api/v1/key",
+    "checked_at": "2026-12-02T01:02:02.490452+00:00",
+    "paid_calls": 0,
+    "limit": null,
+    "limit_remaining": null,
+    "limit_reset": null,
+    "usage": 11747.764537638,
+    "usage_daily": 48.914261287,
+    "usage_weekly": 327.972054211,
+    "usage_monthly": 327.972054211,
+    "is_free_tier": false,
+    "include_byok_in_limit": false,
+    "expires_at": null,
+    "run_budget_usd": "10",
+    "checks": {
+      "limit_set": {
+        "passed": false
+      },
+      "limit_does_not_reset": {
+        "passed": true,
+        "limit_reset": null
+      },
+      "key_not_expired": {
+        "passed": true,
+        "expires_at": null
+      },
+      "remaining_within_run_budget": {
+        "passed": false,
+        "limit_remaining": null,
+        "run_budget_usd": "10"
+      }
+    },
+    "warnings": [
+      "the key has no provider-side limit (the run's budget is the spending control)",
+      "key already has usage 11747.764537638",
+      "BYOK usage is excluded from the limit"
+    ],
+    "informational": true,
+    "all_required_passed": true,
+    "record": "/home/ext_jc3683_cornell_edu/gdm-math-swarm/data/validation/provider-limit-20261202T010202Z.json"
+  },
+  "compose_sha256": "68d38f27d27fbbb1e091a3c57af60e2e3f17d8a0791e13a239c32741080dc130",
+  "cap_probe_error": null,
+  "frozen_provider_name": "OpenAI",
+  "concurrent_run_override": null
+}
