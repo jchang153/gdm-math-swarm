@@ -48,12 +48,13 @@ def legend_handles(fams):
     return out
 
 
-def plot_single(arms, order, title, subtitle, out_stem, figsize=(23, 12.5), ncol=4):
+def plot_single(arms, order, title, subtitle, out_stem, figsize=(23, 12.5), ncol=4, panels=None, grid=(2, 3)):
     plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
-    fig, axs = plt.subplots(2, 3, figsize=figsize)
+    fig, axs = plt.subplots(*grid, figsize=figsize)
     x = np.arange(len(order))
     small = len(order) > 10
-    for ax, (key, ptitle, dec) in zip(axs.flat, PANELS):
+    for ax, (key, ptitle, dec) in zip(axs.flat, panels or PANELS):
+        total = key.startswith("total:")
         labels = []
         for i, a in enumerate(order):
             v = vals(arms, a, key)
@@ -73,7 +74,7 @@ def plot_single(arms, order, title, subtitle, out_stem, figsize=(23, 12.5), ncol
             if se: ax.errorbar(i, m, yerr=se, color="#333333", capsize=4 if small else 5, lw=1.3, zorder=4)
             jit = np.linspace(-0.18, 0.18, len(v)) if len(v) > 1 else [0]
             ax.scatter(i + np.array(jit), v, s=24 if small else 30, color=DOT[f], edgecolor="white", zorder=3)
-            labels.append((i, max(m + se, v.max()), (f"{m:,.0f}" if dec == 0 else f"{m:.1f}") + (f"\nn={len(v)}" if len(v) != 3 else "")))
+            labels.append((i, max(m + se, v.max()), (f"{m:,.0f}" if dec == 0 else f"{m:.1f}") + (f"\nn={len(v)}" if len(v) != 3 and not total else "")))
         ymax = max(t for _, t, _ in labels) or 1
         for i, top, s in labels:
             ax.text(i, top + 0.02 * ymax, s, ha="center", va="bottom", fontsize=8.5 if small else 9,
