@@ -28,7 +28,7 @@ Usage (export GDM_LOGS_DATASET first; HANDOFF.local.md):
 
     python scripts/offload_runs.py offload --unit RUN [--unit phase-b/NAME ...] [--all] [--workers 4]
                                            [--dry-run] [--keep-all]
-    python scripts/offload_runs.py restore --unit RUN [--prefix snapshots/] [--force] [--dest DIR]
+    python scripts/offload_runs.py restore --unit RUN [--prefix snapshots/] [--force] [--dest DIR | --in-place]
                                            [--no-offload] [-- CMD ARGS]
 
 ``offload --all`` takes every unit with something to offload: not offloaded yet, or holding files outside its
@@ -39,6 +39,9 @@ behavior judge (scripts/run_simple_judge.py), the story map (scripts/run_storyma
 offload their run again as their last step (``auto_offload``; ``--no-offload`` skips it). Steps hold a lease
 (``RUN/.inuse/``, never uploaded) while they use a run; the offload waits for the last holder. ``restore --dest
 DIR`` (a scratch folder) is preferred over restoring in place; with ``-- CMD`` the folder is deleted afterwards.
+Nothing local by default (owner decision, December 2, 2026): ``restore`` without ``--dest`` or ``-- CMD`` is refused
+unless ``--in-place``; when the offload after a step fails or has no archive, ``drop_restored`` deletes the restored
+files that are unchanged copies of the archive (new outputs stay); scratch download and archive folders are deleted.
 
 ``restore`` downloads the dataset objects named in OFFLOADED.json at the recorded commit and writes each
 offloaded file back to its original path after checking its SHA-256 (existing files are left alone).
@@ -717,7 +720,9 @@ def lease(unit_dir, label):
 
 def auto_offload(run_dir, *, label, skip=False, log=print, runs_root=None, offload=None, work=None):
     """The default last step of a local analysis: offload the run so only its core stays local. Never raises;
-    returns a status record. Deferred while another step holds a lease on the run (the last one offloads)."""
+    returns a status record. Deferred while another step holds a lease on the run (the last one offloads). When the
+    offload fails or no archive is configured, the unchanged restored copies are deleted (drop_restored; owner
+    decision, December 2, 2026: nothing local by default)."""
     if skip:
         log(f'{label}: offload skipped (--no-offload); later: python scripts/offload_runs.py offload --unit UNIT')
         return {'status': 'skipped'}
@@ -734,7 +739,8 @@ def auto_offload(run_dir, *, label, skip=False, log=print, runs_root=None, offlo
     if repo is None:
         log(f'{label}: GDM_LOGS_DATASET is not set (HANDOFF.local.md); {unit} not offloaded. Later: '
             f'python scripts/offload_runs.py offload --unit {unit}')
-        return {'status': 'no_dataset', 'unit': unit}
+        return {'status': 'no_dataset', 'unit': unit,
+                'dropped': drop_restored(run_dir, runs_root=runs_root, log=log)}
     unit_dir = Path(runs_root or RUNS) / unit
     with _offload_lock(unit_dir, exclusive=True, blocking=False) as locked:
         if not locked:
@@ -756,13 +762,72 @@ def auto_offload(run_dir, *, label, skip=False, log=print, runs_root=None, offlo
                 result = (offload or offload_unit)(unit, repo=repo, work=scratch, runs_root=runs_root,
                                                    log=lambda m: log(f'offload: {m}'))
         except Exception as error:  # the analysis itself succeeded; the run stays complete locally
-            log(f'{label}: offload of {unit} failed ({type(error).__name__}: {error}); the run is unchanged '
-                f'locally. Retry: python scripts/offload_runs.py offload --unit {unit}')
-            return {'status': 'failed', 'unit': unit, 'error': f'{type(error).__name__}: {error}'}
+            log(f'{label}: offload of {unit} failed ({type(error).__name__}: {error}); restored copies are '
+                f'deleted, new files stay. Retry: python scripts/offload_runs.py offload --unit {unit}')
+            failed = {'status': 'failed', 'unit': unit, 'error': f'{type(error).__name__}: {error}'}
+        else:
+            failed = None
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
+    if failed:   # nothing local by default (owner decision, December 2, 2026): drop unchanged restored copies
+        return {**failed, 'dropped': drop_restored(run_dir, runs_root=runs_root, log=log)}
     return {'status': 'offloaded', 'backend': 'gcs' if use_gcs else 'hf',
             **{k: result.get(k) for k in ('unit', 'commit', 'freed_bytes', 'offloaded', 'stamp')}}
+
+
+def drop_restored(run_dir, *, runs_root=None, store=None, log=print):
+    """Delete the unit's local files that are byte-identical copies of its archive (nothing local by default:
+    owner decision, December 2, 2026): for a bucket unit (GCS.json, bucket configured) gcs_runs.restored_paths;
+    else the OFFLOADED.json rows not kept locally whose local file has the same size and SHA-256. Index and core
+    files, and files that differ from the archive (new outputs), stay. Skipped while another step holds a lease.
+    Never raises; returns how many files were deleted."""
+    unit = unit_of(run_dir, runs_root)
+    if unit is None:
+        return 0
+    unit_dir = Path(runs_root or RUNS) / unit
+    try:
+        others = live_leases(unit_dir)
+        if others:
+            log(f'{unit}: in use by {", ".join(others)}; restored copies left for the last of them')
+            return 0
+        import gcs_runs
+        try:
+            bucket = gcs_runs.bucket_url()
+        except ValueError:
+            bucket = None
+        if (unit_dir / gcs_runs.RECORD).is_file() and (bucket or store is not None):
+            paths = gcs_runs.restored_paths(unit, unit_dir, store=store)
+        elif (unit_dir / 'OFFLOADED.json').is_file():
+            rows = json.loads((unit_dir / 'OFFLOADED.json').read_text()).get('files', [])
+            paths = []
+            for row in rows:
+                path = unit_dir / row['path']
+                if row.get('kept_locally') or not path.is_file() or path.is_symlink() or \
+                        path.stat().st_size != row.get('bytes') or file_sha256(path) != row.get('sha256'):
+                    continue
+                paths.append(row['path'])
+        else:
+            return 0
+        removed = 0
+        for relative in paths:
+            if relative in gcs_runs.INDEX_FILES:
+                continue
+            path = unit_dir / relative
+            path.unlink()
+            removed += 1
+            for parent in path.parents:
+                if parent == unit_dir or unit_dir not in parent.parents:
+                    break
+                try:
+                    parent.rmdir()
+                except OSError:
+                    break
+        log(f'{unit}: deleted {removed} restored files (unchanged copies of the archive)')
+        return removed
+    except Exception as error:   # never raises: a cleanup step
+        log(f'{unit}: could not delete restored copies ({type(error).__name__}: {error}); '
+            f'later: python scripts/offload_runs.py offload --unit {unit}')
+        return 0
 
 
 def add_offload_flag(parser):
@@ -846,7 +911,6 @@ def _worker(args):
 def restore(unit, prefix='', force=False, cache=None, dest=None):
     """Write the unit's offloaded files (under ``prefix``) back from the dataset, each checked by SHA-256, into
     runs/UNIT, or into ``dest`` (a scratch folder: fetch only what one step needs and delete it afterwards)."""
-    from huggingface_hub import hf_hub_download
     repo = hf_visibility.DATASET_REPO
     manifest = json.loads((RUNS / unit / 'OFFLOADED.json').read_text())
     unit_dir = Path(dest) if dest else RUNS / unit
@@ -855,7 +919,19 @@ def restore(unit, prefix='', force=False, cache=None, dest=None):
     by_object = {}
     for row in wanted:
         by_object.setdefault(row['dataset_path'], []).append(row)
+    own_cache = cache is None   # a download cache made here is deleted at the end (nothing local by default)
     cache = Path(cache or tempfile.mkdtemp(prefix='offload-restore-'))
+    try:
+        restored = _restore_objects(repo, manifest, by_object, unit_dir, cache)
+    finally:
+        if own_cache:
+            shutil.rmtree(cache, ignore_errors=True)
+    print(f'{unit}: restored {restored} of {len(wanted)} files from dataset commit {manifest["dataset_commit"]}')
+    return restored
+
+
+def _restore_objects(repo, manifest, by_object, unit_dir, cache):
+    from huggingface_hub import hf_hub_download
     restored = 0
     for target, rows in sorted(by_object.items()):
         commit = manifest['dataset_commit']
@@ -883,7 +959,6 @@ def restore(unit, prefix='', force=False, cache=None, dest=None):
             shutil.copyfile(local, destination)
             restored += 1
         local.unlink()
-    print(f'{unit}: restored {restored} of {len(wanted)} files from dataset commit {manifest["dataset_commit"]}')
     return restored
 
 
@@ -930,14 +1005,24 @@ def restore_gcs_and_run(args, runner=subprocess.call, store=None, runs_root=None
         print(f'{args.unit}: deleted {removed} restored files (unchanged, in the bucket)')
 
     if not command:
+        if not (args.dest or getattr(args, 'cleanup', False) or getattr(args, 'in_place', False)):
+            return refuse_in_place(args.unit)
         fetch()
         if getattr(args, 'cleanup', False):
             cleanup()
         return 0
     unit_dir.mkdir(parents=True, exist_ok=True)
-    with lease(unit_dir, 'restore: ' + ' '.join(command)[:120]):
-        fetch()
-        code = runner(command)
+    try:
+        with lease(unit_dir, 'restore: ' + ' '.join(command)[:120]):
+            fetch()
+            code = runner(command)
+    except BaseException:   # a failed restore or CMD leaves no restored copies behind (unless --no-offload)
+        if not args.no_offload:
+            if args.dest:
+                shutil.rmtree(args.dest, ignore_errors=True)
+            else:
+                drop_restored(unit_dir, runs_root=root, store=store, log=lambda m: print(m, flush=True))
+        raise
     if args.no_offload:
         print(f'kept {target} (--no-offload)')
     elif args.dest or getattr(args, 'cleanup', False):
@@ -947,22 +1032,43 @@ def restore_gcs_and_run(args, runner=subprocess.call, store=None, runs_root=None
     return code
 
 
+def refuse_in_place(unit):
+    """No restore that leaves run data under runs/ unless asked (owner decision, December 2, 2026: nothing local
+    by default)."""
+    print(f'refused: restoring {unit} in place would leave its files under runs/. Pass --dest DIR (a scratch folder '
+          f'you delete afterwards), or -- CMD to run something on the restored files (then offloaded again), or '
+          f'--in-place to keep them in runs/{unit}', file=sys.stderr)
+    return 2
+
+
 def restore_and_run(args, runner=subprocess.call):
     """``restore`` from the command line. With ``-- CMD``: restore, run CMD while holding a lease on the run,
-    then offload the run again (in place) or delete the --dest folder (default; --no-offload keeps the files)."""
+    then offload the run again (in place) or delete the --dest folder (default; --no-offload keeps the files); if
+    that offload does not happen, the unchanged restored copies are deleted (auto_offload). Without CMD, --dest or
+    --in-place is required (owner decision, December 2, 2026: nothing local by default)."""
     command = list(args.run or [])
     if command[:1] == ['--']:
         command = command[1:]
     unit_dir = RUNS / args.unit
     if not command:
+        if not (args.dest or getattr(args, 'in_place', False)):
+            return refuse_in_place(args.unit)
         restore(args.unit, args.prefix, args.force, args.cache, args.dest)
         if not args.dest:
             print(f'{args.unit}: restored in place; the next judge or story map on this run, or '
                   f'`offload_runs.py offload --all`, offloads it again (prefer --dest, or restore ... -- CMD)')
         return 0
-    with lease(unit_dir, 'restore: ' + ' '.join(command)[:120]):
-        restore(args.unit, args.prefix, args.force, args.cache, args.dest)
-        code = runner(command)
+    try:
+        with lease(unit_dir, 'restore: ' + ' '.join(command)[:120]):
+            restore(args.unit, args.prefix, args.force, args.cache, args.dest)
+            code = runner(command)
+    except BaseException:   # a failed restore or CMD leaves no restored copies behind (unless --no-offload)
+        if not args.no_offload:
+            if args.dest:
+                shutil.rmtree(args.dest, ignore_errors=True)
+            else:
+                drop_restored(unit_dir, log=lambda m: print(m, flush=True))
+        raise
     if args.dest:
         if args.no_offload:
             print(f'kept {args.dest} (--no-offload)')
@@ -1027,6 +1133,9 @@ def main():
     res.add_argument('--force', action='store_true')
     res.add_argument('--cache', default=None)
     res.add_argument('--dest', default=None, help='write into this folder instead of runs/UNIT (preferred)')
+    res.add_argument('--in-place', action='store_true',
+                     help='without --dest or -- CMD: restore into runs/UNIT and keep it there (otherwise refused: '
+                          'nothing local by default, owner decision, December 2, 2026)')
     res.add_argument('--from', dest='source', choices=('auto', 'hf', 'gcs'), default='auto',
                      help='auto (default): the bucket when the unit has GCS.json or no OFFLOADED.json and '
                           'GDM_RUNS_BUCKET is set, else the logs dataset')
@@ -1047,6 +1156,14 @@ def main():
         sys.exit(restore_and_run(args))
     units = all_units() if args.all else args.unit
     work = args.work or tempfile.mkdtemp(prefix='offload-work-')
+    try:
+        _offload_main(args, units, work)
+    finally:
+        if not args.work:   # the scratch archives made here are deleted (nothing local by default)
+            shutil.rmtree(work, ignore_errors=True)
+
+
+def _offload_main(args, units, work):
     if args.batch and not args.dry_run:
         results = batched(units, hf_visibility.DATASET_REPO, work, args.workers, args.keep_all, args.report)
         failed = [r['unit'] for r in results if 'error' in r]

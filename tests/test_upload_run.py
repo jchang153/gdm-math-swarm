@@ -308,7 +308,8 @@ class FetchRunTests(unittest.TestCase):
             folder = Path(folder)
             remote = folder / 'vm'
             remote.mkdir()
-            self.tar(remote / 'completed-core.tgz', {'runs/run-q/results.json': b'{}'})
+            self.tar(remote / 'completed-core.tgz', {'runs/run-q/results.json': b'{}',
+                                                     'runs/run-q/conference/state.sqlite': b'db'})
             self.tar(remote / 'completed-phase.tgz', {'budget-final.sqlite': b'ledger', 'pilot.log': b'ok'})
             self.tar(remote / 'completed-site.tgz', {'site-bundle/archive-manifest.json': b'{}'})
             sums = {n: fetch_run.sha256(remote / n) for n in fetch_run.PACKAGES}
@@ -332,8 +333,12 @@ class FetchRunTests(unittest.TestCase):
                 return types.SimpleNamespace(returncode=0, stdout='', stderr='')
             local = folder / 'repo'
             with mock.patch.object(fetch_run, 'ROOT', local):
-                record = fetch_run.fetch('run-q', Cloud(), runner=runner, log=lambda m: None)
+                record = fetch_run.fetch('run-q', Cloud(), runner=runner, log=lambda m: None, preview=True)
             self.assertEqual((local / 'runs' / 'run-q' / 'results.json').read_bytes(), b'{}')
+            # Archived in the dataset: only the index stays local (owner decision, December 2, 2026).
+            self.assertFalse((local / 'runs' / 'run-q' / 'conference').exists())
+            self.assertEqual(record['core']['scope'], 'index only')
+            self.assertEqual((record['full_run']['where'], record['full_run']['dataset_commit']), ('hf', 'a' * 40))
             self.assertEqual((local / 'runs' / 'phase-b' / 'run-q' / 'budget-final.sqlite').read_bytes(), b'ledger')
             self.assertEqual(record['publication']['outcome'], 'previewed')
             self.assertEqual(json.loads((local / 'runs' / 'run-q' / 'OFFLOADED.json').read_text())['dataset_commit'],
@@ -348,6 +353,72 @@ class FetchRunTests(unittest.TestCase):
             (remote / 'completed-checksums.json').write_text(json.dumps({**sums, 'completed-core.tgz': '0' * 64}))
             with mock.patch.object(fetch_run, 'ROOT', local), self.assertRaises(ValueError):
                 fetch_run.fetch('run-q', Cloud(), runner=runner, log=lambda m: None)
+
+    def default_fetch(self, upload, **kwargs):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        folder = Path(holder.name)
+        remote = folder / 'vm'
+        remote.mkdir()
+        self.tar(remote / 'completed-core.tgz', {'runs/run-d/results.json': b'{}', 'runs/run-d/settings.json': b'{}',
+                                                 'runs/run-d/results.html': b'<p>',
+                                                 'runs/run-d/conference/state.sqlite': b'db'})
+        self.tar(remote / 'completed-phase.tgz', {'budget-final.sqlite': b'ledger'})
+        self.tar(remote / 'completed-site.tgz', {'site-bundle/archive-manifest.json': b'{}'})
+        sums = {n: fetch_run.sha256(remote / n) for n in fetch_run.PACKAGES}
+        (remote / 'completed-checksums.json').write_text(json.dumps(sums))
+        (remote / 'hf-upload.json').write_text(json.dumps(upload))
+        (remote / 'OFFLOADED.json').write_text(json.dumps({'dataset_commit': 'b' * 40, 'files': []}))
+        copied, calls = [], []
+
+        class Cloud:
+            vm = 'vm-1'
+
+            def scp(self, paths, destination):
+                for p in paths:
+                    copied.append(Path(p).name)
+                    (Path(destination) / Path(p).name).write_bytes((remote / Path(p).name).read_bytes())
+
+            def ssh(self, command):
+                calls.append(command)
+
+        def runner(command, **kw):
+            calls.append(command)
+            return types.SimpleNamespace(returncode=0, stdout='', stderr='')
+        local = folder / 'repo'
+        with mock.patch.object(fetch_run, 'ROOT', local):
+            record = fetch_run.fetch('run-d', Cloud(), runner=runner, log=lambda m: None, **kwargs)
+        return local / 'runs', record, copied, calls
+
+    def test_default_keeps_only_the_index_and_builds_no_bundle(self):
+        runs, record, copied, calls = self.default_fetch({'outcome': 'uploaded', 'dataset_commit': 'b' * 40})
+        self.assertEqual(sorted(p.name for p in (runs / 'run-d').iterdir()),
+                         ['OFFLOADED.json', 'results.json', 'settings.json'])
+        self.assertNotIn('completed-site.tgz', copied)       # not even downloaded
+        self.assertFalse(any('publish' in c for c in calls if isinstance(c, list)))
+        self.assertIn('skipped', record['publication']['outcome'])
+        self.assertFalse(any(p.name == 'site-bundle' for p in runs.rglob('*')))
+        self.assertEqual((runs / 'phase-b' / 'run-d' / 'budget-final.sqlite').read_bytes(), b'ledger')
+        self.assertEqual(record['full_run']['dataset_commit'], 'b' * 40)
+        self.assertTrue((runs / 'phase-b' / 'run-d' / 'fetch.json').is_file())
+
+    def test_keep_core_and_unarchived_runs_keep_the_whole_core(self):
+        runs, record, _, _ = self.default_fetch({'outcome': 'uploaded', 'dataset_commit': 'b' * 40}, keep_core=True)
+        self.assertTrue((runs / 'run-d' / 'conference' / 'state.sqlite').is_file())
+        runs, record, _, _ = self.default_fetch({'outcome': 'skipped_no_credential'})
+        self.assertIsNone(record['full_run'])
+        self.assertEqual(record['core']['scope'], 'whole core')
+        self.assertTrue((runs / 'run-d' / 'results.html').is_file())
+
+    def test_subset_upload_without_bucket_is_not_archived(self):
+        upload = {'outcome': 'uploaded', 'dataset_commit': 'b' * 40, 'schema': 'gdm-run-upload/2'}
+        self.assertIsNone(fetch_run.archived(upload, None))
+        self.assertEqual(fetch_run.archived(upload, {'outcome': 'uploaded'})['where'], 'gcs')
+        self.assertEqual(fetch_run.archived({**upload, 'hf_scope': 'full'}, None)['where'], 'hf')
+
+    def test_scratch_under_runs_is_refused(self):
+        with self.assertRaisesRegex(ValueError, 'runs/'):
+            fetch_run.fetch('run-d', types.SimpleNamespace(vm='vm-1'), scratch=fetch_run.ROOT / 'runs' / 'x')
 
 
 if __name__ == '__main__':

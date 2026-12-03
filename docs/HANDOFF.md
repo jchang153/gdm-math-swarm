@@ -225,8 +225,11 @@ VM=<owner VM name from HANDOFF.local.md>
    local" and its 2026-11-19 note) and packages only the core, then waits for `retrieved.marker`.
    - **Never copy `runs/<RUN_ID>` back.** From your computer:
      `PYTHONPATH=scripts:src:. .venv/bin/python scripts/fetch_run.py --vm $VM --run <RUN_ID> [--publish]`
-     (core into `runs/<RUN_ID>/`, records and ledger backups into `runs/phase-b/<RUN_ID>/`, Cloudflare publish
-     or preview from a scratch bundle, touches the marker). docs/validation.md, step 19a.
+     (records and ledger backups into `runs/phase-b/<RUN_ID>/`, touches the marker). **Nothing local by default
+     (owner, 2026-12-02; item 53):** once the VM archived the full run, only the index (`results.json`,
+     `settings.json`, `run-budget.json`, `OFFLOADED.json`/`GCS.json`) goes to `runs/<RUN_ID>/`, no site bundle is
+     downloaded or built, and `fetch.json` records where the full run lives (`full_run`). Opt-ins: `--publish`
+     (bundle in a temp folder, deleted), `--preview`, `--keep-core`. docs/validation.md, step 19a.
    - If `hf-upload.json` says `skipped_no_credential`, the VM has no HF upload token yet (owner step, item 16);
      the run stays on the VM: rerun `scripts/upload_run.py` there after the token is installed.
    - If `gcs-upload.json` says `skipped_no_bucket` or failed, the VM has no bucket name
@@ -315,8 +318,11 @@ The full reference is `private/docs/gcp-vm.md` (host-only) and `docs/validation.
    only what the site links or the log viewer reads; this computer keeps only each run's index. **Until a bucket
    exists, HF keeps full runs (owner, 2026-11-19; item 53).** Offload:
    `PYTHONPATH=scripts:src:. .venv/bin/python scripts/offload_runs.py offload --to gcs --unit RUN | --all`.
-   Publish in one command: `scripts/publish_cloudflare.py publish --run RUN [--commit]` (local site bundle, else
-   restored from the bucket into a scratch folder deleted after planning).
+   Publish in one command: `scripts/publish_cloudflare.py publish --run RUN [--commit]` (restored from the
+   bucket or the logs dataset into a scratch folder deleted after planning). **Nothing local by default (owner,
+   2026-12-02; item 53):** the served-site cache and staging live in one temp folder deleted when the command
+   ends (each publish re-downloads the served site); `--workdir` under runs/ is refused; receipts stay in
+   runs/phase-b/cloudflare*/receipts/. `offload_runs.py restore` needs `--dest DIR`, `-- CMD` or `--in-place`.
 6. **Publish to HF:**
    - Preview with `scripts/prepare_hf_library.py`, then
      `scripts/publish_hf_library.py --bundle DIR [--commit]`.
@@ -2249,6 +2255,17 @@ is being merged into main via `collab-env`.
     those categories). `hf-upload.json` records `hf_scope` and `hf_scope_reason`; completed-phase.tgz carries
     OFFLOADED.json again. `publish_cloudflare.py publish --run` never asks a missing bucket: every dataset link
     stays pinned to HF (`default_hf_subset`), and a raw run is restored from HF by its OFFLOADED.json.
+    **2026-12-02 (~19:30 PST): nothing local by default** (owner, chat: "I don't want to store them locally, EVER,
+    if it's not needed"; docs/plan.md "Nothing local by default"). ~25 GB found and deleted by the main session
+    (a full site bundle under runs/phase-b/RUN/ per fetched run; the 6.8 GB served-site cache
+    runs/phase-b/cloudflare/cache; receipts kept). Code: `fetch_run.py` keeps only the run index when the full
+    run is archived (HF full upload or GCS), never downloads/builds the site bundle unless `--publish`/`--preview`,
+    records `full_run` in fetch.json; `--keep-core` restores the old core. `publish_cloudflare.py`: site cache
+    (`Site.cache` is now a folder name) and staging in the command's temp folder, deleted on exit; no
+    `remember`; `--workdir` under runs/ refused. `offload_runs.py`: `restore` without `--dest`/`-- CMD` refused
+    unless `--in-place`; new `drop_restored` (deletes restored files identical to the archive) as the fallback of
+    `auto_offload` (no_dataset/failed) and on failure of the judge, story map and `restore -- CMD`; restore's own
+    download cache and offload work folders are deleted. `export_transcripts.py` unchanged (restores nothing).
 
 54. **DONE 2026-11-19 (afternoon PST): private HF logs dataset moved to the owner's HF PRO account** (owner, chat:
     "yes, let's do pro plus the move", then "Can you do everything else for me?"; docs/plan.md "HF logs dataset moved

@@ -6,25 +6,33 @@ scripts/supervise_run.py on the VM has already uploaded the whole run to the pri
 (scripts/upload_run.py, PHASE/hf-upload.json) and packaged only:
 
 - ``completed-core.tgz``: the run's core (conference/, evaluations/, oversight/, results.json/html, settings and
-  other top-level files up to 1 MiB, OFFLOADED.json) -> ``runs/RUN/``;
+  other top-level files up to 1 MiB, OFFLOADED.json). Nothing local by default (owner decision, December 2, 2026:
+  "I don't want to store them locally, EVER, if it's not needed"; docs/plan.md): when the full run is already
+  archived (``hf-upload.json`` outcome uploaded with the full run, or ``gcs-upload.json`` uploaded) only the index
+  (``INDEX_FILES``: results.json, settings.json, run-budget.json, OFFLOADED.json, GCS.json) goes to
+  ``runs/RUN/``; ``--keep-core`` (or a run that is not archived yet) extracts the whole core as before;
 - ``completed-phase.tgz``: the supervisor's records, incl. the budget ledger backups that never go to the
   dataset -> ``runs/phase-b/RUN/``;
-- ``completed-site.tgz``: the prepared site bundle without its dataset files (those are in the dataset), used
-  only in a scratch folder for the Cloudflare publication and deleted afterwards.
+- ``completed-site.tgz``: the prepared site bundle without its dataset files (those are in the dataset),
+  copied only with ``--publish`` or ``--preview``, into a scratch folder under the system temp folder that is
+  deleted when the command ends (never under runs/).
 
 This script copies those files over IAP (your own gcloud login; no token, key or HF variable is passed to
 gcloud), checks each against ``completed-checksums.json`` (SHA-256), extracts the core and phase records
 (regular files only, inside their folders, never replacing a different existing file), touches
 ``retrieved.marker`` on the VM (the supervisor then shuts an idle VM down) and rebuilds runs/index.html.
 With ``--publish`` it also publishes the run to the Cloudflare site, pinned to the dataset commit of the upload
-(``publish_cloudflare.py publish --bundle ... --dataset-commit ... --commit``, then ``verify --run``); without it,
-it prints the publication preview. The scratch bundle is deleted either way. The site follows the run's domain
+(``publish_cloudflare.py publish --bundle ... --dataset-commit ... --commit``, then ``verify --run``); ``--preview``
+only prints the publication preview (~25 min of local CPU); by default neither runs and no site bundle is built
+or kept (publish later with ``publish_cloudflare.py publish --run RUN``). The scratch bundle is deleted either way.
+``fetch.json`` records where the full run lives (``full_run``: dataset commit / bucket). The site follows the run's domain
 (owner, November 3, 2026): a coding run (settings.json domain "code") goes to the ImpossibleBench site
 (``--site ib``, receipts under runs/phase-b/cloudflare-ib/receipts/), every other run to the math site; ``--site``
 overrides (publish_cloudflare.py refuses a run of the wrong domain either way).
 
     export GCLOUD=... GDM_GCP_PROJECT=... GDM_GCP_ZONE=... GDM_LOGS_DATASET=...   # HANDOFF.local.md
-    PYTHONPATH=scripts:src:. .venv/bin/python scripts/fetch_run.py --vm VM --run RUN [--publish]
+    PYTHONPATH=scripts:src:. .venv/bin/python scripts/fetch_run.py --vm VM --run RUN [--publish | --preview]
+                                                                   [--keep-core]
 
 Files the core leaves in the dataset (Inspect logs, runtime.jsonl, snapshots, judge outputs...) are fetched
 only when a step needs them, into a scratch folder: ``offload_runs.py restore --unit RUN --prefix PATH --dest
@@ -51,6 +59,11 @@ sys.path.insert(0, str(SCRIPTS))
 RUN_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]*')
 VM_NAME = re.compile(r'[a-z]([-a-z0-9]*[a-z0-9])?')
 PACKAGES = ('completed-core.tgz', 'completed-phase.tgz', 'completed-site.tgz')
+SITE_PACKAGE = 'completed-site.tgz'
+# The run's local index when the full run is archived (gcs_runs.INDEX_FILES of a run unit; owner decision,
+# December 2, 2026: nothing local by default). The analysis scripts read results.json (outcome_metrics) and
+# settings.json; anything else is restored on demand into a scratch folder (offload_runs.py restore --dest).
+INDEX_FILES = ('results.json', 'settings.json', 'run-budget.json', 'OFFLOADED.json', 'GCS.json')
 SECRET_ENV = re.compile(r'TOKEN|SECRET|PASSWORD|API_KEY|_KEY$|^HF_|HUGGING', re.I)
 
 
@@ -99,10 +112,10 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def safe_extract(archive, destination, *, strip=None, force=False):
+def safe_extract(archive, destination, *, strip=None, force=False, select=None):
     """Extract regular files of ``archive`` into ``destination`` (members under ``strip``/ only, that prefix
-    removed). Refuses links, absolute paths and ``..``; an existing different file is kept unless ``force``.
-    Returns (written, unchanged, kept_different)."""
+    removed; with ``select``, only members whose relative name it accepts). Refuses links, absolute paths and
+    ``..``; an existing different file is kept unless ``force``. Returns (written, unchanged, kept_different)."""
     destination = Path(destination)
     written, unchanged, kept = [], [], []
     with tarfile.open(archive, 'r:gz') as tar:
@@ -117,6 +130,8 @@ def safe_extract(archive, destination, *, strip=None, force=False):
                 if name.parts[:len(prefix.parts)] != prefix.parts:
                     raise ValueError(f'{archive.name}: member outside {strip}/: {info.name}')
                 name = PurePosixPath(*name.parts[len(prefix.parts):])
+            if select is not None and not select(str(name)):
+                continue
             target = destination / name
             data = tar.extractfile(info).read()
             if target.is_file():
@@ -132,11 +147,31 @@ def safe_extract(archive, destination, *, strip=None, force=False):
     return written, unchanged, kept
 
 
+def archived(upload, gcs):
+    """Where the full run lives off the VM, or None: the logs dataset when the VM's HF upload holds the full run
+    (schema gdm-run-upload/1, or hf_scope full), the run bucket when its GCS upload succeeded."""
+    gcs = gcs or {}
+    if gcs.get('outcome') == 'uploaded':
+        return {'where': 'gcs', 'bucket': 'GDM_RUNS_BUCKET', 'record': 'runs/phase-b/RUN/gcs-upload.json',
+                **({'dataset_commit': upload.get('dataset_commit')} if upload.get('outcome') == 'uploaded' else {})}
+    if upload.get('outcome') == 'uploaded' and upload.get('dataset_commit') and (
+            upload.get('schema') != 'gdm-run-upload/2' or upload.get('hf_scope') == 'full'):
+        return {'where': 'hf', 'dataset': os.environ.get('GDM_LOGS_DATASET') or 'GDM_LOGS_DATASET',
+                'dataset_commit': upload['dataset_commit'], 'manifest': 'runs/RUN/OFFLOADED.json'}
+    return None
+
+
+def index_only(name):
+    return name in INDEX_FILES
+
+
 def fetch(run, cloud, *, remote_root='gdm-math-swarm', publish=False, marker=True, force=False, scratch=None,
-          runner=subprocess.run, log=print, site=None, preview=True):
+          runner=subprocess.run, log=print, site=None, preview=False, keep_core=False):
     if not RUN_ID.fullmatch(run):
         raise ValueError('Invalid run ID')
     phase_remote = f'{remote_root}/runs/phase-b/{run}'
+    if scratch is not None and Path(scratch).resolve().is_relative_to((ROOT / 'runs').resolve()):
+        raise ValueError('The scratch folder must not be under runs/ (owner decision, December 2, 2026)')
     record = {'run': run, 'vm': cloud.vm, 'started_utc': now()}
     with tempfile.TemporaryDirectory(prefix='fetch-run-', dir=scratch) as tmp:
         tmp = Path(tmp)
@@ -144,7 +179,7 @@ def fetch(run, cloud, *, remote_root='gdm-math-swarm', publish=False, marker=Tru
         checksums = json.loads((tmp / 'completed-checksums.json').read_text())
         upload = json.loads((tmp / 'hf-upload.json').read_text())
         record['hf_upload'] = {k: upload.get(k) for k in ('outcome', 'dataset_commit', 'reason', 'owner_step')}
-        names = [n for n in PACKAGES if n in checksums]
+        names = [n for n in PACKAGES if n in checksums and (n != SITE_PACKAGE or publish or preview)]
         if 'completed-core.tgz' not in names:
             raise ValueError('The VM has no completed-core.tgz for this run (an older supervisor?)')
         cloud.scp([f'{phase_remote}/{n}' for n in names], tmp)
@@ -152,10 +187,22 @@ def fetch(run, cloud, *, remote_root='gdm-math-swarm', publish=False, marker=Tru
             if sha256(tmp / name) != checksums[name]:
                 raise ValueError(f'SHA-256 mismatch for {name}')
         record['verified'] = {n: checksums[n] for n in names}
-        core = safe_extract(tmp / 'completed-core.tgz', ROOT / 'runs' / run, strip=f'runs/{run}', force=force)
         phase = safe_extract(tmp / 'completed-phase.tgz', ROOT / 'runs' / 'phase-b' / run, force=force)
         (ROOT / 'runs' / 'phase-b' / run / 'hf-upload.json').write_text(json.dumps(upload, indent=2) + '\n')
-        record['core'] = {'written': len(core[0]), 'unchanged': len(core[1]), 'kept_existing_different': core[2]}
+        gcs_path = ROOT / 'runs' / 'phase-b' / run / 'gcs-upload.json'
+        try:
+            gcs = json.loads(gcs_path.read_text()) if gcs_path.is_file() else None
+        except ValueError:
+            gcs = None
+        record['full_run'] = archived(upload, gcs)
+        # Nothing local by default (owner decision, December 2, 2026): only the index once the run is archived.
+        select = None if keep_core or record['full_run'] is None else index_only
+        if select is None and not keep_core:
+            log(f'{run}: the full run is not archived off the VM yet; keeping its whole core locally')
+        core = safe_extract(tmp / 'completed-core.tgz', ROOT / 'runs' / run, strip=f'runs/{run}', force=force,
+                            select=select)
+        record['core'] = {'written': len(core[0]), 'unchanged': len(core[1]), 'kept_existing_different': core[2],
+                          'scope': 'whole core' if select is None else 'index only'}
         record['phase'] = {'written': len(phase[0]), 'unchanged': len(phase[1]),
                            'kept_existing_different': phase[2]}
         # The upload's manifests (newest, also after a rerun on the VM). From November 19, 2026 the HF upload is the
@@ -172,9 +219,10 @@ def fetch(run, cloud, *, remote_root='gdm-math-swarm', publish=False, marker=Tru
                 shutil.copyfile(folder / 'OFFLOADED.json', local / 'OFFLOADED.json')
         log(f'{run}: core {len(core[0])} files, phase records {len(phase[0])} files; '
             f'dataset upload {upload.get("outcome")} {upload.get("dataset_commit") or ""}')
-        if 'completed-site.tgz' in names and not publish and not preview:
-            record['publication'] = {'outcome': 'skipped (--no-preview): publish later from the dataset'}
-        elif 'completed-site.tgz' in names:
+        if SITE_PACKAGE in checksums and not publish and not preview:
+            record['publication'] = {'outcome': 'skipped (no site bundle built; publish later with '
+                                                'publish_cloudflare.py publish --run RUN)'}
+        elif SITE_PACKAGE in names:
             safe_extract(tmp / 'completed-site.tgz', tmp, force=True)
             record['publication'] = publish_site(run, tmp / 'site-bundle', upload, publish=publish, runner=runner,
                                                  log=log, site=site)
@@ -240,15 +288,20 @@ def main(argv=None):
     parser.add_argument('--site', choices=('gdm', 'ib'),
                         help='Cloudflare site (default: from the run\'s domain: code -> ib, else gdm)')
     parser.add_argument('--no-marker', action='store_true', help='do not touch retrieved.marker on the VM')
-    parser.add_argument('--no-preview', action='store_true',
-                        help='skip the Cloudflare publication preview (it takes ~25 min of local CPU); no effect with --publish')
+    parser.add_argument('--preview', action='store_true',
+                        help='build the site bundle in a scratch folder and print the Cloudflare publication preview '
+                             '(~25 min of local CPU; default: no bundle, nothing extra local)')
+    parser.add_argument('--no-preview', action='store_true', help=argparse.SUPPRESS)  # the default since Dec 2, 2026
+    parser.add_argument('--keep-core', action='store_true',
+                        help='extract the whole core (conference/, evaluations/, oversight/, top-level files) even '
+                             'when the full run is archived (default: only the index)')
     parser.add_argument('--force', action='store_true', help='replace existing local files that differ')
     args = parser.parse_args(argv)
     if not VM_NAME.fullmatch(args.vm):
         parser.error('invalid VM name')
     record = fetch(args.run, Cloud(args.vm), remote_root=args.remote_root, publish=args.publish,
                    marker=not args.no_marker, force=args.force, site=args.site,
-                   preview=not args.no_preview)
+                   preview=args.preview and not args.no_preview, keep_core=args.keep_core)
     print(json.dumps(record, indent=2))
     publication = record.get('publication') or {}
     return 1 if publication.get('outcome') == 'failed' or publication.get('verify_exit') else 0

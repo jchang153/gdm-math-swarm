@@ -2866,3 +2866,27 @@ runs, on the same pool of at most 12 VMs, one run per VM, interleaved round by r
 then the next) so a partial result covers every arm. No story maps for these runs. The control, reminder, 1ov, 2ov
 and 10ov r1–r3 runs date from November 4, on older code than the later arms; comparisons pooling them with the new
 runs note it.
+
+## Nothing local by default (owner decision, December 2, 2026)
+
+Owner (chat, December 2, 2026, after ~25 GB of run data was found on the owner's computer: a full Cloudflare site
+bundle under runs/phase-b/RUN/ for every fetched run and a 6.8 GB served-site cache in
+runs/phase-b/cloudflare/cache): "I don't want to store them locally, EVER, if it's not needed."
+
+Approved (tightens "Run storage: GCS archive, HF viewable subset, nothing local", November 19, 2026):
+
+- Run data never stays on the owner's computer after a command ends beyond what local analysis needs: each run's
+  index (`results.json`, `settings.json`, `run-budget.json`, `OFFLOADED.json` / `GCS.json`) and the phase records
+  that exist nowhere else (budget ledger backups, `hf-upload.json`, `gcs-upload.json`, `fetch.json`). Cloudflare
+  receipts (runs/phase-b/cloudflare*/receipts/) stay.
+- `scripts/fetch_run.py`: by default no site bundle is downloaded, built or previewed, and when the VM archived the
+  full run (`hf-upload.json` uploaded with the full run, or `gcs-upload.json` uploaded) only the index is
+  extracted from the core package; `fetch.json` records where the full run lives (`full_run`: dataset commit or
+  bucket). Opt-ins: `--publish` (bundle in a temporary folder, deleted), `--preview`, `--keep-core` (the whole
+  core, as before). A run not archived yet keeps its whole core.
+- `scripts/publish_cloudflare.py`: the served-site cache, staging, restored runs and built bundles live in one
+  temporary folder deleted when the command ends, success or failure (every publish re-downloads the served site);
+  `--workdir` under runs/ is refused.
+- Restores (`offload_runs.py restore`) go to a `--dest` scratch folder deleted afterwards or run a command and
+  offload back; a bare in-place restore needs `--in-place`. The judge and story map offload back on success and
+  delete restored unchanged copies on failure or when the offload cannot run (`offload_runs.drop_restored`).

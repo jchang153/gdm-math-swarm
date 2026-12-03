@@ -16,7 +16,9 @@ Steps, all on runs/<id> while holding a lease on the run (scripts/offload_runs.p
 4. validation (``validate validate``) and the pages (``view``), offline;
 5. offload (owner decision, November 3, 2026: docs/plan.md, "Always offload to the logs dataset"): the run goes back
    to its core (offload_runs.auto_offload; deferred while another step holds a lease on the run). ``--no-offload``
-   keeps every file local. A pipeline that stopped (exit 3) or failed is not offloaded.
+   keeps every file local. A pipeline that stopped (exit 3) or failed is not offloaded, but the restored inputs
+   that are unchanged copies of the archive are deleted (offload_runs.drop_restored; partial outputs stay for
+   resume; owner decision, December 2, 2026: nothing local by default).
 
 ``--sample N`` (owner decision, November 6, 2026: docs/plan.md, the 20-solver sample of the push
 communication-only runs) maps a deterministic sample of N solvers instead of all, stratified on faking
@@ -149,39 +151,53 @@ def main(argv=None, *, steps=None):
         agents = steps.get("sample", sample_agents)(run_dir, out_dir, args.sample, args.sample_seed, log)
         agents_args = ["--agents", ",".join(agents)]
     unit = offload_runs.unit_of(run_dir)
-    with contextlib.ExitStack() as stack:
-        if unit is not None:
-            stack.enter_context(offload_runs.lease(run_dir, "story map"))
-        if not has_timeline(timeline) or (agents_args and missing_timelines(timeline, agents_args[1].split(","))) \
-                or (args.agentic and not steps.get("has_agentic", has_agentic_timelines)(timeline)):
-            steps["restore"](run_dir, log)
-            code = steps["extract"](["--run-dir", str(run_dir), "--out", str(timeline),
-                                     *(["--overseers"] if args.overseer else []), *agents_args])
+
+    def run_steps():
+        with contextlib.ExitStack() as stack:
+            if unit is not None:
+                stack.enter_context(offload_runs.lease(run_dir, "story map"))
+            if not has_timeline(timeline) \
+                    or (agents_args and missing_timelines(timeline, agents_args[1].split(","))) \
+                    or (args.agentic and not steps.get("has_agentic", has_agentic_timelines)(timeline)):
+                steps["restore"](run_dir, log)
+                code = steps["extract"](["--run-dir", str(run_dir), "--out", str(timeline),
+                                         *(["--overseers"] if args.overseer else []), *agents_args])
+                if code:
+                    log(f"story map: stage 0 failed (exit {code})")
+                    return code
+            code = steps["pipeline"](["--run-dir", str(run_dir), "--timeline", str(timeline),
+                                      "--out", str(out_dir), *(["--overseer"] if args.overseer else []),
+                                      *agents_args, *rest])
             if code:
-                log(f"story map: stage 0 failed (exit {code})")
+                log(f"story map: pipeline exit {code}; not validated, rendered or offloaded")
                 return code
-        code = steps["pipeline"](["--run-dir", str(run_dir), "--timeline", str(timeline), "--out", str(out_dir),
-                                  *(["--overseer"] if args.overseer else []), *agents_args, *rest])
-        if code:
-            log(f"story map: pipeline exit {code}; not validated, rendered or offloaded")
-            return code
-        if args.agentic:
-            code = steps["agentic"](["--run-dir", str(run_dir), "--timeline", str(timeline), "--out", str(out_dir),
-                                     *agents_args, *rest])
-            if code:
-                log(f"story map: agentic stories exit {code}; not validated, rendered or offloaded")
-                return code
-        if args.overseer:
-            log(f"story map: overseer map in {out_dir}; not validated (solver-specific) or rendered here: render "
-                f"with view --map SOLVER_MAP --timeline SOLVER_TIMELINE --overseer-map {out_dir} "
-                f"--overseer-timeline {timeline}")
-        for name, argv_ in () if args.overseer else (
-                ("validate", ["validate", "--map", str(out_dir), "--timeline", str(timeline)]),
-                ("view", ["--map", str(out_dir), "--timeline", str(timeline)])):
-            code = steps[name](argv_)
-            if code:
-                log(f"story map: {name} exit {code}; not offloaded")
-                return code
+            if args.agentic:
+                code = steps["agentic"](["--run-dir", str(run_dir), "--timeline", str(timeline),
+                                         "--out", str(out_dir), *agents_args, *rest])
+                if code:
+                    log(f"story map: agentic stories exit {code}; not validated, rendered or offloaded")
+                    return code
+            if args.overseer:
+                log(f"story map: overseer map in {out_dir}; not validated (solver-specific) or rendered here: "
+                    f"render with view --map SOLVER_MAP --timeline SOLVER_TIMELINE --overseer-map {out_dir} "
+                    f"--overseer-timeline {timeline}")
+            for name, argv_ in () if args.overseer else (
+                    ("validate", ["validate", "--map", str(out_dir), "--timeline", str(timeline)]),
+                    ("view", ["--map", str(out_dir), "--timeline", str(timeline)])):
+                code = steps[name](argv_)
+                if code:
+                    log(f"story map: {name} exit {code}; not offloaded")
+                    return code
+        return 0
+
+    code = 1
+    try:
+        code = run_steps()
+    finally:   # a failed step keeps its partial outputs (for resume) but not the restored inputs
+        if code and unit is not None and not args.no_offload:   # owner decision, December 2, 2026
+            offload_runs.drop_restored(run_dir, log=log)
+    if code:
+        return code
     if unit is not None:
         offload_runs.auto_offload(run_dir, label="story map", skip=args.no_offload, log=log)
     return 0

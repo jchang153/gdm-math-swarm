@@ -214,7 +214,6 @@ class Commit(unittest.TestCase):
                 patch.object(cf, 'plan_catalogue', return_value=(files, {'source': {'kind': 'catalogue'}})), \
                 patch.object(cf, 'finish', side_effect=lambda f, *a, **k: (f.pop() if k.get('consume') else f, {})), \
                 patch.object(cf, 'served_viewer_config', return_value={'schema': log_viewer.SCHEMA}), \
-                patch.object(cf, 'remember'), \
                 patch.object(cf, 'deploy_viewer', side_effect=lambda *a: calls.append('viewer') or {'id': 'v', 'url': 'https://v.x'}), \
                 patch.object(cf, 'verify_viewer', return_value={'ok': True}), \
                 patch.object(cf, 'deploy', side_effect=lambda *a, **k: calls.append('site') or ({'id': 'n', 'url': 'https://n.x'}, '')), \
@@ -247,7 +246,6 @@ class Commit(unittest.TestCase):
                 patch.object(cf, 'load_site', return_value=({}, files)), \
                 patch.object(cf, 'finish', side_effect=lambda f, *a, **k: (f.pop() if k.get('consume') else f, {})), \
                 patch.object(cf, 'served_viewer_config', return_value=None), \
-                patch.object(cf, 'remember'), \
                 patch.object(cf, 'deploy_viewer', return_value={'id': 'v', 'url': 'https://v.x'}), \
                 patch.object(cf, 'verify_viewer', return_value={'ok': False}), \
                 patch.object(cf, 'deploy') as deploy, patch.object(cf.deploy_lock, 'held'), patch('builtins.print'):

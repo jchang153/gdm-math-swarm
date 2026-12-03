@@ -234,6 +234,21 @@ class GcsOffloadTests(unittest.TestCase):
                                              store=self.store, runs_root=self.runs)
             self.assertFalse(dest.exists())
 
+    def test_drop_restored_after_an_in_place_restore(self):
+        # nothing local by default (owner decision, December 2, 2026): unchanged bucket copies go, new files stay
+        with mock.patch.object(offload_runs, 'RUNS', self.runs):
+            args = argparse.Namespace(unit=['run-a'], all=False, keep_all=False, dry_run=False, replace=False,
+                                      report=None)
+            self.assertEqual(offload_runs.offload_gcs_main(args, store=self.store, runs_root=self.runs), 0)
+            gcs_runs.restore_unit('run-a', runs_root=self.runs, store=self.store, log=lambda m: None)
+            self.assertTrue((self.run / 'runtime.jsonl').exists())
+            write(self.run / 'analysis' / 'new.json', '{}')
+            removed = offload_runs.drop_restored(self.run, runs_root=self.runs, store=self.store, log=lambda m: None)
+        self.assertGreater(removed, 0)
+        self.assertFalse((self.run / 'runtime.jsonl').exists())
+        self.assertTrue((self.run / 'analysis' / 'new.json').exists())
+        self.assertTrue((self.run / gcs_runs.RECORD).exists())
+
     def test_restore_source_auto(self):
         with mock.patch.dict(os.environ, {'GDM_RUNS_BUCKET': 'gs://example-bucket'}):
             self.assertEqual(offload_runs.restore_source('run-a', 'auto', self.runs), 'gcs')

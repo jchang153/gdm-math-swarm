@@ -58,8 +58,8 @@ class OffloadRules(unittest.TestCase):
         self.assertFalse(o.scan_stream(io.BytesIO(b'plain text'))[2])
 
 
-class AutoOffload(unittest.TestCase):
-    """Owner, November 3, 2026: offload after the judge, the story map and restore-and-run (offline fakes)."""
+class RunFixture(unittest.TestCase):
+    """A temp runs/RUN with a core, an analysis output and OFFLOADED.json; a fake offload."""
 
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -89,6 +89,10 @@ class AutoOffload(unittest.TestCase):
     def auto(self, **kwargs):
         return o.auto_offload(self.run, label='test', runs_root=self.runs, offload=self.fake_offload,
                               log=lambda m: None, **kwargs)
+
+
+class AutoOffload(RunFixture):
+    """Owner, November 3, 2026: offload after the judge, the story map and restore-and-run (offline fakes)."""
 
     def test_units_and_pending_bytes(self):
         self.assertEqual(o.unit_of(self.run, self.runs), 'RUN')
@@ -161,6 +165,100 @@ class AutoOffload(unittest.TestCase):
             self.assertEqual(len(self.calls), 1)
 
 
+class NothingLocalByDefault(RunFixture):
+    """Owner decision, December 2, 2026: nothing local by default (restore refusal, drop_restored, fallbacks)."""
+
+    def restored_run(self):
+        """A run whose OFFLOADED.json lists inspect/a.eval and runtime.jsonl (restored here) and the core."""
+        rows = []
+        for path, data, kept in (('inspect/a.eval', b'eval', False), ('runtime.jsonl', b'rt', False),
+                                 ('conference/state.sqlite', b'c', True)):
+            (self.run / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.run / path).write_bytes(data)
+            rows.append({'path': path, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+                         'kept_locally': kept})
+        (self.run / 'OFFLOADED.json').write_text(json.dumps({'files': rows}))
+
+    def test_drop_restored_deletes_only_identical_non_kept_copies(self):
+        self.restored_run()
+        (self.run / 'runtime.jsonl').write_bytes(b'changed')   # differs from the archive: stays
+        self.assertEqual(o.drop_restored(self.run, runs_root=self.runs, log=lambda m: None), 1)
+        self.assertFalse((self.run / 'inspect').exists())   # emptied folder removed
+        for kept in ('runtime.jsonl', 'conference/state.sqlite', 'results.json', 'OFFLOADED.json',
+                     'analysis/storymap/map.jsonl'):
+            self.assertTrue((self.run / kept).exists(), kept)
+        with o.lease(self.run, 'other'):   # another step uses the run: left alone
+            (self.run / 'inspect').mkdir()
+            (self.run / 'inspect' / 'a.eval').write_bytes(b'eval')
+            self.assertEqual(o.drop_restored(self.run, runs_root=self.runs, log=lambda m: None), 0)
+        self.assertEqual(o.drop_restored(self.runs, runs_root=self.runs, log=lambda m: None), 0)   # not a unit
+
+    def test_auto_offload_without_dataset_or_failing_drops_restored_copies(self):
+        self.restored_run()
+        os.environ.pop('GDM_LOGS_DATASET')
+        with mock.patch.object(o.hf_visibility, 'DATASET_REPO', 'HF-ORG/LOGS-DATASET'):
+            result = self.auto()
+        self.assertEqual((result['status'], result['dropped']), ('no_dataset', 2))
+        self.assertFalse((self.run / 'runtime.jsonl').exists())
+        self.assertTrue((self.run / 'analysis' / 'storymap' / 'map.jsonl').exists())   # new output stays
+        self.restored_run()
+        os.environ['GDM_LOGS_DATASET'] = 'org/logs'
+
+        def broken(unit, **kwargs):
+            raise ValueError('network down')
+        result = o.auto_offload(self.run, label='t', runs_root=self.runs, offload=broken, log=lambda m: None)
+        self.assertEqual((result['status'], result['dropped']), ('failed', 2))
+        with o.lease(self.run, 'other'):   # deferred: the last holder offloads; nothing dropped
+            self.restored_run()
+            self.assertEqual(self.auto()['status'], 'deferred')
+        self.assertTrue((self.run / 'inspect' / 'a.eval').exists())
+
+    def test_restore_refuses_in_place_without_dest_or_command(self):
+        restored = []
+        args = argparse.Namespace(unit='RUN', prefix='', force=False, cache=None, no_offload=False, dest=None,
+                                  in_place=False, run=[])
+        with mock.patch.object(o, 'RUNS', self.runs), mock.patch.object(o, 'restore', lambda *a: restored.append(a)):
+            self.assertEqual(o.restore_and_run(args), 2)
+            self.assertEqual(restored, [])
+            gcs = argparse.Namespace(**vars(args), source='gcs', cleanup=False)
+            self.assertEqual(o.restore_gcs_and_run(gcs, store=object(), runs_root=self.runs), 2)
+            args.in_place = True   # the old behaviour, asked for explicitly
+            self.assertEqual(o.restore_and_run(args), 0)
+            self.assertEqual(len(restored), 1)
+            args.in_place, args.dest = False, str(Path(self.folder.name) / 'scratch')
+            self.assertEqual(o.restore_and_run(args), 0)
+            self.assertEqual(len(restored), 2)
+
+    def test_restore_command_failure_drops_restored_copies(self):
+        args = argparse.Namespace(unit='RUN', prefix='', force=False, cache=None, no_offload=False, dest=None,
+                                  in_place=False, run=['--', 'false'])
+
+        def broken(command):
+            raise RuntimeError('crashed')
+        with mock.patch.object(o, 'RUNS', self.runs), mock.patch.object(o, 'restore', lambda *a: self.restored_run()):
+            with self.assertRaises(RuntimeError):
+                o.restore_and_run(args, runner=broken)
+        self.assertFalse((self.run / 'inspect').exists())
+        self.assertTrue((self.run / 'conference' / 'state.sqlite').exists())
+
+    def test_restore_deletes_its_own_download_cache(self):
+        self.restored_run()
+        seen = []
+
+        def objects(repo, manifest, by_object, unit_dir, cache):
+            (cache / '.cache' / 'huggingface').mkdir(parents=True)
+            seen.append(cache)
+            return 0
+        with mock.patch.object(o, 'RUNS', self.runs), mock.patch.object(o, '_restore_objects', objects):
+            (self.run / 'OFFLOADED.json').write_text(json.dumps({'files': [], 'dataset_commit': 'abc'}))
+            o.restore('RUN')
+            mine = Path(self.folder.name) / 'mine'
+            mine.mkdir()
+            o.restore('RUN', cache=str(mine))
+        self.assertFalse(seen[0].exists())
+        self.assertTrue(mine.exists())   # a cache passed in is the caller's
+
+
 class StoryMapWrapper(unittest.TestCase):
     def test_steps_then_offload_and_no_offload(self):
         import run_storymap
@@ -191,12 +289,69 @@ class StoryMapWrapper(unittest.TestCase):
                 run_storymap.main(['--run-dir', str(run), '--no-offload'], steps=steps)
                 self.assertEqual(offloads, [False, True])
 
+    def test_failure_drops_restored_inputs(self):
+        import run_storymap
+        with tempfile.TemporaryDirectory() as folder:
+            runs = Path(folder) / 'runs'
+            run = runs / 'RUN'
+            run.mkdir(parents=True)
+            dropped, offloads = [], []
+
+            def boom(argv):
+                raise RuntimeError('pipeline crashed')
+            steps = {'restore': lambda d, log: None, 'extract': lambda a: 0, 'pipeline': lambda a: 3,
+                     'validate': lambda a: 0, 'view': lambda a: 0}
+            with mock.patch.object(o, 'RUNS', runs), \
+                    mock.patch.object(o, 'drop_restored', lambda d, **k: dropped.append(o.live_leases(d))), \
+                    mock.patch.object(o, 'auto_offload', lambda d, **k: offloads.append(k['skip'])):
+                self.assertEqual(run_storymap.main(['--run-dir', str(run)], steps=steps), 3)
+                self.assertEqual((dropped, offloads), ([[]], []))   # after the lease is released; no offload
+                steps['pipeline'] = boom
+                with self.assertRaises(RuntimeError):
+                    run_storymap.main(['--run-dir', str(run)], steps=steps)
+                self.assertEqual(len(dropped), 2)
+                run_storymap.main(['--run-dir', str(run), '--no-offload'], steps=dict(steps, pipeline=lambda a: 3))
+                self.assertEqual(len(dropped), 2)   # --no-offload keeps everything
+                steps['pipeline'] = lambda a: 0
+                self.assertEqual(run_storymap.main(['--run-dir', str(run)], steps=steps), 0)
+                self.assertEqual((len(dropped), offloads), (2, [False]))   # success: auto_offload only
+
 
 class JudgeFlag(unittest.TestCase):
     def test_simple_judge_offloads_by_default(self):
         import run_simple_judge
         self.assertFalse(run_simple_judge.parse_args(['--run-dir', 'runs/X']).no_offload)
         self.assertTrue(run_simple_judge.parse_args(['--run-dir', 'runs/X', '--no-offload']).no_offload)
+
+    def test_simple_judge_failure_drops_restored_copies(self):
+        import run_simple_judge
+        with tempfile.TemporaryDirectory() as folder:
+            runs = Path(folder) / 'runs'
+            run = runs / 'RUN'
+            run.mkdir(parents=True)
+            dropped, offloads = [], []
+            outcome = {'code': 1}
+
+            def fake_run(args, run_dir, out_dir, log):
+                if outcome['code'] is None:
+                    raise RuntimeError('judge crashed')
+                return outcome['code']
+            with mock.patch.object(o, 'RUNS', runs), mock.patch.object(run_simple_judge, '_run', fake_run), \
+                    mock.patch.object(o, 'drop_restored', lambda d, **k: dropped.append(o.live_leases(d))), \
+                    mock.patch.object(o, 'auto_offload', lambda d, **k: offloads.append(k['skip'])):
+                argv = ['--run-dir', str(run), '--output-dir', str(Path(folder) / 'out')]
+                self.assertEqual(run_simple_judge.main(argv), 1)
+                self.assertEqual((dropped, offloads), ([[]], []))
+                outcome['code'] = None
+                with self.assertRaises(RuntimeError):
+                    run_simple_judge.main(argv)
+                self.assertEqual(len(dropped), 2)
+                outcome['code'] = 1
+                run_simple_judge.main(argv + ['--no-offload'])
+                self.assertEqual(len(dropped), 2)
+                outcome['code'] = 0
+                self.assertEqual(run_simple_judge.main(argv), 0)
+                self.assertEqual((len(dropped), offloads), (2, [False]))
 
 
 if __name__ == '__main__':

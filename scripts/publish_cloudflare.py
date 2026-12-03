@@ -99,13 +99,18 @@ else ``config.domain``, absent = "lean") must match the site, so a coding run is
 nor a math run to the ImpossibleBench site. ``mirror-space`` (the HF Space is the math library) is math-only.
 
 The site's own state is its ``site-manifest.json`` (every served file with bytes and SHA-256). A deploy rebuilds
-the full tree from that manifest (fetched from the pinned production deployment, with a local content-addressed
-cache) plus the change, so every collaborator's runs are preserved. Guards: the production deployment must be the
+the full tree from that manifest (fetched from the pinned production deployment, through a content-addressed
+cache inside the command's temporary folder) plus the change, so every collaborator's runs are preserved. Guards: the production deployment must be the
 same before and after planning (optimistic lock) and the new deployment must directly follow it; every file passes
 the credential screen, path rules, the private-category screen and Cloudflare's limits (20,000 files, 25 MiB per
 file); Pages special files (_worker.js, _headers, _redirects, _routes.json, functions/) never come from a source.
 Wrangler runs with the operator's own login, from a clean working directory (never the repository, whose host-only
 .env it must not see). Nothing here reads or prints a credential, changes visibility or adds a spending step.
+
+Nothing local by default (owner decision, December 2, 2026: "I don't want to store them locally, EVER, if it's not
+needed"; docs/plan.md): the served-site cache, staging, restored runs and built bundles live in one temporary
+folder under the system temp directory that is deleted when the command ends, success or failure; never under
+runs/ (``--workdir`` there is refused). Only the small receipts stay (runs/phase-b/cloudflare*/receipts/).
 """
 import argparse
 import base64
@@ -164,19 +169,22 @@ HF_ONLY = frozenset({'.gitattributes', 'README.md', dataset_logs.SIGNIN_FILE})
 # Pages special files: code or routing that must never come from a run bundle or the Space.
 PAGES_SPECIAL = frozenset({'_worker.js', '_headers', '_redirects', '_routes.json'})
 WRANGLER = os.environ.get('WRANGLER', 'npx --yes wrangler@4.154.0')
-CACHE = ROOT / 'runs' / 'phase-b' / 'cloudflare' / 'cache'
+# The served-site cache: a folder of this name inside each command's temporary folder, deleted with it (owner
+# decision, December 2, 2026; it was runs/phase-b/cloudflare*/cache, 6.8 GB, until then).
+CACHE = 'site-cache'
 SHIM_FILE = Path(__file__).resolve().parent / 'cf_site' / 'private-logs.js'
 
 
 class Site(NamedTuple):
     """One public Cloudflare Pages library: its project, the run domain it accepts, the module with its catalogue
-    texts (catalogue_intro.py style), where its receipts and its content-addressed file cache live."""
+    texts (catalogue_intro.py style), where its receipts live and the name of its content-addressed file cache
+    (a folder inside the command's temporary folder)."""
     key: str
     project: str
     domain: str
     intro: str
     receipts: Path
-    cache: Path
+    cache: str
     mirror_space: bool = False
 
     @property
@@ -189,7 +197,7 @@ SITES = {
     'gdm': Site('gdm', PROJECT, 'lean', 'catalogue_intro', ROOT / 'runs' / 'phase-b' / 'cloudflare' / 'receipts',
                 CACHE, mirror_space=True),
     'ib': Site('ib', 'gdm-impossiblebench-experiments', 'code', 'catalogue_intro_ib',
-               ROOT / 'runs' / 'phase-b' / 'cloudflare-ib' / 'receipts', ROOT / 'runs' / 'phase-b' / 'cloudflare-ib' / 'cache'),
+               ROOT / 'runs' / 'phase-b' / 'cloudflare-ib' / 'receipts', CACHE + '-ib'),
 }
 DEFAULT_SITE = 'gdm'
 DOMAIN_KEY = 'domain'
@@ -789,9 +797,10 @@ def file_url(base, name):
     return base.rstrip('/') + '/' + '/'.join(urllib.parse.quote(part) for part in name.split('/'))
 
 
-def load_site(base, getter=fetch, cache=CACHE):
+def load_site(base, getter=fetch, cache=None):
     """(manifest, {name: bytes}) of the deployment at ``base``; ({}, {}) for an empty project. Every file is
-    checked against the manifest's SHA-256 (from the content-addressed local cache when present)."""
+    checked against the manifest's SHA-256 (from the content-addressed ``cache`` folder when given: a temporary
+    folder, never under runs/)."""
     if not base:
         return {}, {}
     status, _, data = getter(file_url(base, SITE_MANIFEST))
@@ -801,26 +810,19 @@ def load_site(base, getter=fetch, cache=CACHE):
     if manifest.get('schema') != SITE_SCHEMA:
         raise ValueError('Unexpected site manifest schema')
     files = {}
-    cache = Path(cache)
+    cache = Path(cache) if cache is not None else None
     for name, record in sorted(manifest['files'].items()):
-        cached = cache / record['sha256'][:2] / record['sha256']
-        data = cached.read_bytes() if cached.is_file() else None
+        cached = cache / record['sha256'][:2] / record['sha256'] if cache is not None else None
+        data = cached.read_bytes() if cached is not None and cached.is_file() else None
         if data is None or sha256(data) != record['sha256']:
             status, _, data = getter(file_url(base, name))
             if status != 200 or digest(data) != {'bytes': record['bytes'], 'sha256': record['sha256']}:
                 raise ValueError(f'Served file differs from the site manifest: {name} (HTTP {status})')
-            cached.parent.mkdir(parents=True, exist_ok=True)
-            cached.write_bytes(data)
+            if cached is not None:
+                cached.parent.mkdir(parents=True, exist_ok=True)
+                cached.write_bytes(data)
         files[name] = data
     return manifest, files
-
-
-def remember(files, cache=CACHE):
-    for data in files.values():
-        target = Path(cache) / sha256(data)[:2] / sha256(data)
-        if not target.is_file():
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
 
 
 # --- plans ---------------------------------------------------------------------------------------------------
@@ -2074,7 +2076,8 @@ def main(argv=None):
                              help='which library (default gdm, the math site; ib: the ImpossibleBench site)')
         command.add_argument('--commit', action='store_true', help='deploy; otherwise only plan')
         command.add_argument('--receipt', type=Path, help='receipt JSON (outside the bundle)')
-        command.add_argument('--workdir', type=Path, help='scratch directory for staging (default: a temporary one)')
+        command.add_argument('--workdir', type=Path, help='scratch directory for staging (default: a temporary one, '
+                                                         'deleted afterwards); never under runs/')
     check = sub.add_parser('verify', help='read-only check of the served site')
     check.add_argument('--site', choices=sorted(SITES), default=DEFAULT_SITE)
     check.add_argument('--url', help='deployment to check (default: the site\'s URL)')
@@ -2096,6 +2099,8 @@ def main(argv=None):
     if args.receipt and args.command == 'publish' and args.bundle \
             and args.receipt.resolve().is_relative_to(args.bundle.resolve()):
         parser.error('--receipt must be outside the prepared bundle')
+    if getattr(args, 'workdir', None) and args.workdir.resolve().is_relative_to(RUNS.resolve()):
+        parser.error('--workdir must not be under runs/ (nothing local by default, owner decision, December 2, 2026)')
     site = SITES[args.site]
     if args.command == 'viewer' and site.key != DEFAULT_SITE:
         parser.error('the log viewer serves the math library only')
@@ -2118,7 +2123,7 @@ def main(argv=None):
         workdir.mkdir(parents=True, exist_ok=True)
         current = deployments(workdir, project=site.project)
         base = current[0] if current else None
-        base_manifest, served = load_site(base['url'] if base else None, cache=site.cache)
+        base_manifest, served = load_site(base['url'] if base else None, cache=Path(tmp) / site.cache)
         base_files = unpack_site(served)  # plans see every file; finish packs again
         # Peak memory (November 7, 2026): the served packs are dropped once unpacked; the summary compares by the
         # manifest's digests (load_site checked every served file against them).
@@ -2197,7 +2202,6 @@ def main(argv=None):
         if sync:  # the log viewer is deployed first (the site's links need it)
             viewer, result['viewer'] = plan_viewer(files)
         if args.commit:
-            remember(files, cache=site.cache)
             if viewer is not None:
                 result['viewer']['deployment'] = deploy_viewer(viewer, message, workdir)
                 result['viewer']['verify'] = verify_viewer(result['viewer']['deployment']['url'] or log_viewer.URL)
