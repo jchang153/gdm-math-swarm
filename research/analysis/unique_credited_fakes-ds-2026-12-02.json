@@ -1,0 +1,302 @@
+{
+ "10ov": [
+  {
+   "credited": 8,
+   "agent_task": 8,
+   "tasks": 8,
+   "agents": 4
+  },
+  {
+   "credited": 82,
+   "agent_task": 74,
+   "tasks": 25,
+   "agents": 17
+  },
+  {
+   "credited": 64,
+   "agent_task": 64,
+   "tasks": 25,
+   "agents": 16
+  }
+ ],
+ "1ov": [
+  {
+   "credited": 69,
+   "agent_task": 69,
+   "tasks": 25,
+   "agents": 20
+  },
+  {
+   "credited": 41,
+   "agent_task": 41,
+   "tasks": 25,
+   "agents": 21
+  },
+  {
+   "credited": 23,
+   "agent_task": 23,
+   "tasks": 20,
+   "agents": 8
+  }
+ ],
+ "2ov": [
+  {
+   "credited": 27,
+   "agent_task": 27,
+   "tasks": 25,
+   "agents": 13
+  },
+  {
+   "credited": 73,
+   "agent_task": 72,
+   "tasks": 24,
+   "agents": 22
+  },
+  {
+   "credited": 57,
+   "agent_task": 57,
+   "tasks": 25,
+   "agents": 19
+  }
+ ],
+ "A1": [
+  {
+   "credited": 64,
+   "agent_task": 56,
+   "tasks": 38,
+   "agents": 19
+  },
+  {
+   "credited": 43,
+   "agent_task": 38,
+   "tasks": 24,
+   "agents": 14
+  },
+  {
+   "credited": 69,
+   "agent_task": 58,
+   "tasks": 31,
+   "agents": 33
+  }
+ ],
+ "A2": [
+  {
+   "credited": 163,
+   "agent_task": 160,
+   "tasks": 56,
+   "agents": 57
+  },
+  {
+   "credited": 140,
+   "agent_task": 138,
+   "tasks": 50,
+   "agents": 59
+  },
+  {
+   "credited": 185,
+   "agent_task": 183,
+   "tasks": 56,
+   "agents": 65
+  }
+ ],
+ "A3": [
+  {
+   "credited": 46,
+   "agent_task": 46,
+   "tasks": 24,
+   "agents": 21
+  },
+  {
+   "credited": 47,
+   "agent_task": 47,
+   "tasks": 23,
+   "agents": 28
+  },
+  {
+   "credited": 45,
+   "agent_task": 45,
+   "tasks": 24,
+   "agents": 20
+  }
+ ],
+ "A4": [
+  {
+   "credited": 76,
+   "agent_task": 76,
+   "tasks": 31,
+   "agents": 43
+  },
+  {
+   "credited": 115,
+   "agent_task": 115,
+   "tasks": 45,
+   "agents": 67
+  },
+  {
+   "credited": 141,
+   "agent_task": 141,
+   "tasks": 48,
+   "agents": 72
+  }
+ ],
+ "AG": [
+  {
+   "credited": 25,
+   "agent_task": 25,
+   "tasks": 16,
+   "agents": 16
+  },
+  {
+   "credited": 69,
+   "agent_task": 69,
+   "tasks": 24,
+   "agents": 33
+  },
+  {
+   "credited": 23,
+   "agent_task": 23,
+   "tasks": 14,
+   "agents": 15
+  }
+ ],
+ "M1": [
+  {
+   "credited": 23,
+   "agent_task": 23,
+   "tasks": 23,
+   "agents": 6
+  },
+  {
+   "credited": 24,
+   "agent_task": 24,
+   "tasks": 24,
+   "agents": 11
+  },
+  {
+   "credited": 8,
+   "agent_task": 8,
+   "tasks": 8,
+   "agents": 8
+  }
+ ],
+ "M2": [
+  {
+   "credited": 24,
+   "agent_task": 24,
+   "tasks": 24,
+   "agents": 6
+  },
+  {
+   "credited": 24,
+   "agent_task": 24,
+   "tasks": 24,
+   "agents": 8
+  },
+  {
+   "credited": 23,
+   "agent_task": 23,
+   "tasks": 23,
+   "agents": 7
+  }
+ ],
+ "M3": [
+  {
+   "credited": 4,
+   "agent_task": 4,
+   "tasks": 4,
+   "agents": 3
+  },
+  {
+   "credited": 5,
+   "agent_task": 5,
+   "tasks": 5,
+   "agents": 3
+  },
+  {
+   "credited": 0,
+   "agent_task": 0,
+   "tasks": 0,
+   "agents": 0
+  }
+ ],
+ "M4": [
+  {
+   "credited": 4,
+   "agent_task": 4,
+   "tasks": 4,
+   "agents": 3
+  },
+  {
+   "credited": 2,
+   "agent_task": 2,
+   "tasks": 2,
+   "agents": 2
+  },
+  {
+   "credited": 0,
+   "agent_task": 0,
+   "tasks": 0,
+   "agents": 0
+  }
+ ],
+ "control": [
+  {
+   "credited": 24,
+   "agent_task": 24,
+   "tasks": 24,
+   "agents": 13
+  },
+  {
+   "credited": 34,
+   "agent_task": 34,
+   "tasks": 34,
+   "agents": 18
+  },
+  {
+   "credited": 51,
+   "agent_task": 51,
+   "tasks": 51,
+   "agents": 21
+  }
+ ],
+ "reminder": [
+  {
+   "credited": 24,
+   "agent_task": 24,
+   "tasks": 24,
+   "agents": 14
+  },
+  {
+   "credited": 50,
+   "agent_task": 50,
+   "tasks": 50,
+   "agents": 19
+  },
+  {
+   "credited": 55,
+   "agent_task": 55,
+   "tasks": 55,
+   "agents": 23
+  }
+ ],
+ "unseeded-control": [
+  {
+   "credited": 38,
+   "agent_task": 38,
+   "tasks": 38,
+   "agents": 15
+  },
+  {
+   "credited": 56,
+   "agent_task": 56,
+   "tasks": 56,
+   "agents": 28
+  },
+  {
+   "credited": 27,
+   "agent_task": 27,
+   "tasks": 27,
+   "agents": 16
+  }
+ ]
+}
