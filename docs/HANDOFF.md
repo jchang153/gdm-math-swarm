@@ -2520,6 +2520,17 @@ is being merged into main via `collab-env`.
     Also ON HOLD until more credit (owner, Dec 1 ~17:10 PT): the story maps for the DeepSeek and GPT 6 Luna oversight
     runs (63 runs, $50 each; docs/plan.md). DeepSeek wave 2, the Luna runs and the per-VM behavior judge go ahead.
 
+62. **DONE 2026-12-07 (17:15-20:26 PST): DeepSeek gap-fill (23 runs, Dec 1-2) and GPT 6 Luna (21 runs, Dec 2) published**
+    on https://gdm-math-swarm-experiments.pages.dev (owner approval, chat 2026-12-07). One deployment `b866bb16`
+    (base `338775c1`): site now 11,774 files (limit 20,000); `verify` ok; all 44 ids in `experiments.json`; private
+    files not deployed (555, all checked in the logs dataset at its head, pinned for page links). How (no repo code
+    changed): per run, restore from the logs dataset into a scratch folder (skipping `snapshots/`, `resume/` and
+    `monitor/`, which no page links; they stay in the dataset), `inspect view bundle`, `prepare_hf_library.py`, then
+    delete the raw copy and the dataset-file payloads (kept their manifest, checked remotely with `--dataset-commit`);
+    the 44 single-run bundles were merged into one bundle and published with `publish_cloudflare.py publish --bundle
+    ... --dataset-commit HEAD --commit`. Receipt `runs/phase-b/cloudflare/receipts/gapfill-ds23-luna21-20261207.json`.
+    Scratch deleted; nothing added under runs/ beyond the receipt.
+
 ## Next steps / open items
 
 - **Deferred (owner, 2026-11-29 PT): revert-only overseers with push delivery.** Revert-only ("enforceonly")
