@@ -1599,6 +1599,12 @@ plus one manifest commit (`RUN/upload-<UTC>/OFFLOADED.json`, `phase-b/RUN/upload
 packing, credential screen, `.key` repacking, add-only and private-visibility guards are those of
 `scripts/offload_runs.py` above (archives under `RUN/upload-<UTC>/` instead of `RUN/offload-20261029/`).
 
+Duplicate purge (owner decision, December 7, 2026: docs/plan.md, "Duplicate purge of the logs dataset"): archives
+under `RUN/upload-<UTC>/` and `RUN/offload-20261029/` whose every member is identical to a copy kept at the head
+(the loose `RUN/resume/` files, the run's root `snapshots.tar.gz`) were removed and their LFS objects purged without
+rewriting history. `offload_runs.py restore` rebuilds such files from those copies, each checked by SHA-256, so
+OFFLOADED.json manifests stay valid unchanged.
+
 `scripts/fetch_run.py --vm VM --run RUN [--publish]` (operator's computer) fetches only `completed-core.tgz`,
 `completed-phase.tgz` and `completed-site.tgz`, checks their SHA-256, keeps the core (`runs/RUN/`) and records
 (`runs/phase-b/RUN/`, ledger backups included), and publishes the run on Cloudflare from a scratch copy of the

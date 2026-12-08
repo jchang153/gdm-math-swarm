@@ -108,6 +108,8 @@ CREDENTIAL_NAMES = {'.env', 'host.env', '.credentials.json', 'credentials', 'cre
                     'application_default_credentials.json', 'credentials.db', 'access_tokens.db',
                     'id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa'}
 SKIP_UNITS = {'phase-b', 'analysis', 'build-logs', 'discarded'}
+SNAPSHOT_ARCHIVE = 'snapshots.tar.gz'          # prepare_hf_library.SNAPSHOT_ARCHIVE (deterministic, per run)
+SNAPSHOT_MANIFEST = 'snapshots.manifest.json'  # its member list: {'files': {name: {'bytes', 'sha256'}}}
 
 
 def now():
@@ -347,7 +349,12 @@ def offload_unit(unit, *, repo, work, dry_run=False, keep_all=False, log=print, 
                 skipped = repack(unit_dir / relative, repacked)
                 with open(repacked, 'rb') as handle:
                     r_sha, r_len, r_secret = scan_stream(handle)
-                if not r_secret and not scan_members(repacked):
+                root_copy = f'{unit}/{relative}'
+                if not r_secret and root_copy in present and matches(present[root_copy], r_sha, r_len, repacked):
+                    # the same repacked bytes are already at the file's own path (duplicate purge, Dec 7, 2026)
+                    row.update({'repacked_dataset_path': root_copy, 'repacked_sha256': r_sha, 'repacked_bytes': r_len,
+                                'repacked_without': skipped, 'repacked_already_present': True})
+                elif not r_secret and not scan_members(repacked):
                     row.update({'repacked_dataset_path': f'{unit}/{stamp}/repacked/{relative}',
                                 'repacked_sha256': r_sha, 'repacked_bytes': r_len,
                                 'repacked_without': skipped, '_local': repacked})
@@ -365,6 +372,7 @@ def offload_unit(unit, *, repo, work, dry_run=False, keep_all=False, log=print, 
                 row.update({k: old[k] for k in ('dataset_path', 'archive_member') if k in old})
                 row['already_present'] = True
     direct, packed = {}, {}
+    snapshot_members = None
     for row in files:
         if row.get('already_present'):
             continue
@@ -373,6 +381,13 @@ def offload_unit(unit, *, repo, work, dry_run=False, keep_all=False, log=print, 
             row['dataset_path'] = target
             row['already_present'] = True
             continue
+        if row['path'].startswith('snapshots/') and f'{unit}/{SNAPSHOT_ARCHIVE}' in present:
+            if snapshot_members is None:   # the run's deterministic snapshot archive already holds these bytes?
+                snapshot_members = root_snapshot_members(repo, info.sha, unit, present, work_dir / '_snapshots')
+            if snapshot_members.get(row['path']) == {'bytes': row['bytes'], 'sha256': row['sha256']}:
+                row.update({'dataset_path': f'{unit}/{SNAPSHOT_ARCHIVE}', 'archive_member': row['path'],
+                            'already_present': True})
+                continue
         if row['bytes'] >= DIRECT_MIN:
             if target in present:
                 target = f'{unit}/{stamp}/files/{row["path"]}'
@@ -933,9 +948,29 @@ def restore(unit, prefix='', force=False, cache=None, dest=None):
 def _restore_objects(repo, manifest, by_object, unit_dir, cache):
     from huggingface_hub import hf_hub_download
     restored = 0
+    head = None
+    unit = manifest.get('unit')
     for target, rows in sorted(by_object.items()):
         commit = manifest['dataset_commit']
-        local = Path(hf_hub_download(repo, target, repo_type='dataset', revision=commit, local_dir=cache))
+        removed = False
+        if unit and target.startswith(unit + '/'):
+            if head is None:
+                head = _dataset_head(repo, unit)
+            removed = target not in head[1]
+            if removed:   # removed as a duplicate (December 7, 2026): use the identical copies at the head
+                done, rows = _restore_from_copies(repo, unit, head, rows, unit_dir, cache)
+                restored += done
+                if not rows:
+                    continue
+        try:
+            local = Path(hf_hub_download(repo, target, repo_type='dataset', revision=commit, local_dir=cache))
+        except Exception as error:
+            if not removed:
+                raise
+            # a purged duplicate package (e.g. phase-b/RUN/completed-run.tgz) whose contents live elsewhere
+            print(f'not restored: {len(rows)} file(s) of {target}, removed from the dataset as a duplicate '
+                  f'({type(error).__name__}); e.g. {rows[0]["path"]}', file=sys.stderr)
+            continue
         if any('archive_member' in r for r in rows):
             members = {r['archive_member']: r for r in rows}
             with tarfile.open(local, 'r:gz') as archive:
@@ -960,6 +995,82 @@ def _restore_objects(repo, manifest, by_object, unit_dir, cache):
             restored += 1
         local.unlink()
     return restored
+
+
+def _dataset_head(repo, unit):
+    """(head commit, {path: (size, lfs sha256, blob id)} of the unit's files at the dataset head)."""
+    from huggingface_hub import HfApi
+    api = HfApi()
+    sha = hf_visibility.check_dataset(api, repo).sha
+    return sha, remote_tree(api, repo, sha, unit)
+
+
+def root_snapshot_members(repo, revision, unit, tree, cache):
+    """{member: {'bytes', 'sha256'}} of the unit's deterministic RUN/snapshots.tar.gz (its snapshots.manifest.json,
+    checked against the archive's LFS SHA-256 at ``revision``), or {} when the unit has none."""
+    from huggingface_hub import hf_hub_download
+    archive, listing = f'{unit}/{SNAPSHOT_ARCHIVE}', f'{unit}/{SNAPSHOT_MANIFEST}'
+    if archive not in tree or listing not in tree:
+        return {}
+    local = Path(hf_hub_download(repo, listing, repo_type='dataset', revision=revision, local_dir=cache))
+    try:
+        manifest = json.loads(local.read_text())
+    finally:
+        local.unlink()
+    if manifest.get('archive_sha256') != tree[archive][1] or not isinstance(manifest.get('files'), dict):
+        return {}
+    return manifest['files']
+
+
+def _restore_from_copies(repo, unit, head, rows, unit_dir, cache):
+    """Rows whose dataset object was removed as a duplicate (docs/plan.md, "Duplicate purge of the logs dataset
+    (December 7, 2026)"): each file comes from the identical copy at the head, either the file at its own path
+    (RUN/<path>, e.g. the loose resume/ files) or a member of the run's deterministic RUN/snapshots.tar.gz, every
+    one checked by SHA-256. Returns (files restored, rows still to fetch from the recorded commit)."""
+    from huggingface_hub import hf_hub_download
+    revision, tree = head
+    restored, left, snapshot_rows = 0, [], {}
+    for row in rows:
+        own = f'{unit}/{row["path"]}'
+        entry = tree.get(own)
+        if entry and entry[0] == row['bytes'] and entry[1] in (None, row['sha256']):
+            local = Path(hf_hub_download(repo, own, repo_type='dataset', revision=revision, local_dir=cache))
+            ok = file_sha256(local) == row['sha256']
+            if ok:
+                destination = unit_dir / row['path']
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(local, destination)
+                restored += 1
+            local.unlink()
+            if ok:
+                continue
+        if row['path'].startswith('snapshots/'):
+            snapshot_rows[row['path']] = row
+        else:
+            left.append(row)
+    if snapshot_rows:
+        listed = root_snapshot_members(repo, revision, unit, tree, cache)
+        usable = {name: row for name, row in snapshot_rows.items()
+                  if listed.get(name) == {'bytes': row['bytes'], 'sha256': row['sha256']}}
+        left += [row for name, row in snapshot_rows.items() if name not in usable]
+        if usable:
+            local = Path(hf_hub_download(repo, f'{unit}/{SNAPSHOT_ARCHIVE}', repo_type='dataset', revision=revision,
+                                         local_dir=cache))
+            with tarfile.open(local, 'r:gz') as archive:
+                for info in archive:
+                    row = usable.pop(info.name, None)
+                    if row is None or not info.isreg():
+                        continue
+                    data = archive.extractfile(info).read()
+                    if hashlib.sha256(data).hexdigest() != row['sha256']:
+                        raise ValueError('SHA-256 mismatch for ' + row['path'])
+                    destination = unit_dir / row['path']
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    destination.write_bytes(data)
+                    restored += 1
+            local.unlink()
+            left += list(usable.values())
+    return restored, left
 
 
 def restore_source(unit, requested='auto', runs_root=None):

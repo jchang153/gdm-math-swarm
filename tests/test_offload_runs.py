@@ -259,6 +259,90 @@ class NothingLocalByDefault(RunFixture):
         self.assertTrue(mine.exists())   # a cache passed in is the caller's
 
 
+class DuplicatePurgeRestore(unittest.TestCase):
+    """Restore after the December 7, 2026 duplicate purge: archive objects gone from the dataset head are rebuilt
+    from the identical copies at the head (the file at its own path, or the run's root snapshots.tar.gz), each
+    checked by SHA-256; anything the copies cannot supply still comes from the recorded commit."""
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.store = {'old': {}, 'head': {}}   # revision -> {dataset path: bytes}
+        self.fetched = []
+
+    def archive(self, members):
+        raw = io.BytesIO()
+        with tarfile.open(fileobj=raw, mode='w:gz') as tar:
+            for name, data in members.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return raw.getvalue()
+
+    def download(self, repo, path, repo_type=None, revision=None, local_dir=None):
+        self.fetched.append((revision, path))
+        target = Path(local_dir) / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(self.store[revision][path])
+        return str(target)
+
+    def head(self):
+        rows = {}
+        for path, data in self.store['head'].items():
+            lfs = hashlib.sha256(data).hexdigest() if path.endswith('.tar.gz') else None
+            rows[path] = (len(data), lfs, 'blob')
+        return 'head', rows
+
+    def row(self, path, data, dataset_path, member=True):
+        return {'path': path, 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+                'dataset_path': dataset_path, **({'archive_member': path} if member else {})}
+
+    def restore(self, rows):
+        manifest = {'unit': 'RUN', 'dataset_commit': 'old', 'files': rows}
+        by_object = {}
+        for row in rows:
+            by_object.setdefault(row['dataset_path'], []).append(row)
+        dest = Path(self.folder.name) / 'dest'
+        with mock.patch('huggingface_hub.hf_hub_download', self.download), \
+                mock.patch.object(o, '_dataset_head', lambda repo, unit: self.head()):
+            count = o._restore_objects('repo', manifest, by_object, dest, Path(self.folder.name) / 'cache')
+        return count, dest
+
+    def test_removed_archives_come_from_the_copies_at_the_head(self):
+        snap, agent, log = b'snapshot bytes', b'{"agent": 1}', b'inspect log'
+        snapshots = self.archive({'snapshots/a/b.txt': snap})
+        self.store['head'].update({
+            'RUN/snapshots.tar.gz': snapshots,
+            'RUN/snapshots.manifest.json': json.dumps({'archive_sha256': hashlib.sha256(snapshots).hexdigest(),
+                                                       'files': {'snapshots/a/b.txt': {
+                                                           'bytes': len(snap),
+                                                           'sha256': hashlib.sha256(snap).hexdigest()}}}).encode(),
+            'RUN/resume/agents/agent-001/agent.json': agent,
+            'RUN/inspect/x.eval': log})
+        self.store['old']['RUN/inspect/x.eval'] = log
+        rows = [self.row('snapshots/a/b.txt', snap, 'RUN/upload-X/snapshots.tar.gz'),
+                self.row('resume/agents/agent-001/agent.json', agent, 'RUN/upload-X/resume.tar.gz'),
+                self.row('inspect/x.eval', log, 'RUN/inspect/x.eval', member=False)]
+        count, dest = self.restore(rows)
+        self.assertEqual(count, 3)
+        self.assertEqual((dest / 'snapshots/a/b.txt').read_bytes(), snap)
+        self.assertEqual((dest / 'resume/agents/agent-001/agent.json').read_bytes(), agent)
+        self.assertEqual((dest / 'inspect/x.eval').read_bytes(), log)
+        self.assertNotIn('RUN/upload-X/snapshots.tar.gz', [p for _, p in self.fetched])
+        self.assertNotIn('RUN/upload-X/resume.tar.gz', [p for _, p in self.fetched])
+        self.assertIn(('old', 'RUN/inspect/x.eval'), self.fetched)   # present at the head: the recorded commit
+
+    def test_a_copy_with_other_bytes_is_not_used(self):
+        agent = b'{"agent": 1}'
+        self.store['head']['RUN/resume/agents/agent-001/agent.json'] = b'{"agent": 2}'
+        self.store['old']['RUN/upload-X/resume.tar.gz'] = self.archive({'resume/agents/agent-001/agent.json': agent})
+        count, dest = self.restore([self.row('resume/agents/agent-001/agent.json', agent,
+                                             'RUN/upload-X/resume.tar.gz')])
+        self.assertEqual(count, 1)
+        self.assertEqual((dest / 'resume/agents/agent-001/agent.json').read_bytes(), agent)
+        self.assertIn(('old', 'RUN/upload-X/resume.tar.gz'), self.fetched)
+
+
 class StoryMapWrapper(unittest.TestCase):
     def test_steps_then_offload_and_no_offload(self):
         import run_storymap

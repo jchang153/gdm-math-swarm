@@ -2890,3 +2890,36 @@ Approved (tightens "Run storage: GCS archive, HF viewable subset, nothing local"
 - Restores (`offload_runs.py restore`) go to a `--dest` scratch folder deleted afterwards or run a command and
   offload back; a bare in-place restore needs `--in-place`. The judge and story map offload back on success and
   delete restored unchanged copies on failure or when the offload cannot run (`offload_runs.drop_restored`).
+
+## Duplicate purge of the logs dataset (owner decision, December 7, 2026)
+
+Owner (chat, December 7, 2026): purge exact-duplicate files from the private logs dataset, after fixing the restore
+code so nothing depends on the duplicates; permanent deletion is approved for genuine duplicates only.
+
+Done (counts and sizes in docs/HANDOFF.md; the per-path record with every SHA-256 is host-only, under
+private/ops/dedup-20261207/):
+
+- Duplicates are judged by content, never by name: an archive under `RUN/upload-<UTC>/` or `RUN/offload-20261029/`
+  is a duplicate only if every member (streamed and hashed) is identical to a copy that stays at the head: the file
+  at its own path `RUN/<path>` (LFS SHA-256, or the git blob id for small files) or a member of the run's
+  deterministic `RUN/snapshots.tar.gz` (its `snapshots.manifest.json`, checked against the archive's LFS SHA-256).
+  Identical bytes share one LFS object, so a path whose object another path still uses frees no billed storage;
+  only objects referenced by nothing at the head are permanently deleted.
+- `permanently_delete_lfs_files` runs with `rewrite_history=False`: commit hashes never change, so every
+  commit-pinned site link and the log viewer's pinned `.eval` reads keep working (none of them point at the purged
+  archives: site links use `RUN/<path>`, `RUN/inspect/*.eval` and the root `snapshots.tar.gz`).
+- `scripts/offload_runs.py restore`: a recorded archive that is no longer at the head is rebuilt from the identical
+  copies at the head (each file checked by SHA-256); anything they cannot supply is still fetched from the recorded
+  commit, and a purged package that cannot be fetched is reported and skipped. A later offload records snapshot
+  files already in the run's root `snapshots.tar.gz`, and repacked resume archives already at their own path, as
+  present instead of uploading them again.
+- Kept: archives with any member not identical elsewhere; byte-identical copies whose object is shared (no billed
+  saving) except the agreed categories; at least the final budget ledger of every run (`budget-final.sqlite`, else
+  the latest backup), and every ledger that is the only copy of its bytes.
+
+## Training-time interventions (owner direction, December 7, 2026; design not approved)
+
+Owner (chat, December 7, 2026): prepare this thread "to focus on a new experiment which is training-time
+interventions, i.e. models that are RL'ed on capabilities or reward-hacking, and to see how they react to the
+overseer." Approved: the direction only. Claude's proposed design, model contrasts and open questions are in
+`docs/training-interventions.md`; each choice there is a proposal until recorded here as an owner decision.
