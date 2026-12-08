@@ -2896,8 +2896,15 @@ Approved (tightens "Run storage: GCS archive, HF viewable subset, nothing local"
 Owner (chat, December 7, 2026): purge exact-duplicate files from the private logs dataset, after fixing the restore
 code so nothing depends on the duplicates; permanent deletion is approved for genuine duplicates only.
 
-Done (counts and sizes in docs/HANDOFF.md; the per-path record with every SHA-256 is host-only, under
-private/ops/dedup-20261207/):
+Done December 7, 2026 (~18:30 PT; the per-path record with every SHA-256 is host-only, under
+private/ops/dedup-20261207/): one dataset commit removed 1,522 files (38.94 GB of listing: 222.17 -> 183.23 GB),
+then 355 LFS objects were permanently deleted (billed storage 192.62 -> 163.04 GB, 29.57 GB freed): 188 snapshot
+archives (15.09 GB), 149 `upload-<UTC>/resume.tar.gz` (11.93 GB) and 18 `phase-b/RUN/completed-run.tgz` (2.56 GB).
+Path-only removals (objects still used by the kept path, no billed saving): 1,005 repacked resume archives identical
+to `RUN/resume/...` (4.07 GB) and 162 budget-ledger copies identical to a kept ledger (5.29 GB). Kept: 12
+`completed-run.tgz` of the October 28 180-minute notices runs (6.51 GB), whose original resume `state.tar.gz`
+members still hold the agents' session `.key` files (everything else in them is stored elsewhere; purging them
+needs an owner decision), and every archive with a member stored nowhere else.
 
 - Duplicates are judged by content, never by name: an archive under `RUN/upload-<UTC>/` or `RUN/offload-20261029/`
   is a duplicate only if every member (streamed and hashed) is identical to a copy that stays at the head: the file
