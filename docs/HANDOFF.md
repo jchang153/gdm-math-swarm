@@ -2520,6 +2520,25 @@ is being merged into main via `collab-env`.
     Also ON HOLD until more credit (owner, Dec 1 ~17:10 PT): the story maps for the DeepSeek and GPT 6 Luna oversight
     runs (63 runs, $50 each; docs/plan.md). DeepSeek wave 2, the Luna runs and the per-VM behavior judge go ahead.
 
+61. **DONE 2026-12-07 (~16:30-18:00 PST): budget ledgers recovered from run-VM snapshots to the logs dataset; three
+    October snapshots deleted** (owner, chat 2026-12-07, GCP limit $10). The Dec 2 "nothing local" cleanup had removed
+    the Mac copies of the per-run budget ledgers for 69 runs (25 of Nov 23-24: DeepSeek oversight x19 + AG x6; 44 of
+    Dec 1-2: DeepSeek gap-fill x23 + GPT 6 Luna x21); the VM uploads never carry ledgers, so the dataset had none.
+    A temporary small VM mounted 19 temporary read-only disks made from the Nov 29 and Dec 2 run-VM snapshots (no
+    provider key or `.env` read or copied; the HF upload ran from the Mac). Recovered and uploaded to the dataset at
+    `phase-b/<run>/<ledger>` (screened: ledger schema + credential scan; SHA-256 verified, 892/892 files):
+    all 4 ledger stages for 75 runs plus partial sets for 2 aborted/partial ones = 304 run ledgers (22.3 GB raw; no
+    `budget-final.json` exists for these runs), 38 per-VM state ledgers (`vm-state-ledgers/<snapshot date>/vmNN/state/`),
+    and 550 small post-upload phase records missing from the dataset (upload log/exit, hf-upload.json, supervisor
+    status/console, completed-checksums.json, OFFLOADED.json, retrieved.marker; a differing copy goes to
+    `phase-b/<run>/recovered-20261207/`). Covered: all 69 runs plus 8 earlier attempts (6 AG startup-timeout attempts
+    of Nov 24, 2 GPT 6 Luna attempts of Dec 2). One partial GPT 6 Luna 10ov r1 run (`...-20261202T024139Z`, stopped
+    ~35 min in) had never been uploaded: now uploaded in full with `upload_run.py` (run + phase records; only its
+    before-launch ledger exists). Not uploaded by design: completed-*.tgz, site bundles and Inspect View bundles
+    (derived). Temporary VM and disks deleted (verified). Records: private/ops/ledger-recovery-20261207/. Snapshot
+    names, commits and cost: HANDOFF.local.md. Then the three superseded October base snapshots (Oct 21, 26, 28) were
+    deleted; the Oct 30 base, the Nov 29 (7) and Dec 2 (12) per-VM snapshots remain.
+
 62. **DONE 2026-12-07 (17:15-20:26 PST): DeepSeek gap-fill (23 runs, Dec 1-2) and GPT 6 Luna (21 runs, Dec 2) published**
     on https://gdm-math-swarm-experiments.pages.dev (owner approval, chat 2026-12-07). One deployment `b866bb16`
     (base `338775c1`): site now 11,774 files (limit 20,000); `verify` ok; all 44 ids in `experiments.json`; private
@@ -2530,6 +2549,28 @@ is being merged into main via `collab-env`.
     the 44 single-run bundles were merged into one bundle and published with `publish_cloudflare.py publish --bundle
     ... --dataset-commit HEAD --commit`. Receipt `runs/phase-b/cloudflare/receipts/gapfill-ds23-luna21-20261207.json`.
     Scratch deleted; nothing added under runs/ beyond the receipt.
+
+63. **DONE 2026-12-07 (PST): logs-dataset duplicate purge, Mac cleanup, cross-model figures and three DeepSeek
+    analyses** (owner, chat 2026-12-07: "do all 1-4", then analysis requests).
+    - Duplicate purge (code ad7bf01, 41ce936; docs/plan.md "Duplicate purge of the logs dataset"): restore falls back to
+      the identical root copy; 1,522 exact-duplicate paths removed (listed 222.2 -> 183.2 GB), 355 LFS objects
+      permanently deleted (billed 192.6 -> 163.0 GB), every member hash-verified; history not rewritten. Kept: 12
+      `completed-run.tgz` of the Oct 28 180-min notices runs (6.5 GB), the only copies of resume state that still holds
+      agent session `.key` files -- OWNER DECISION PENDING (recommend purge). Open: `upload_run.upload_full` still packs
+      ~200 MB of duplicate archives per run. Records: private/ops/dedup-20261207/.
+    - Mac: staged GLM site bundles (4.3 GB) deleted; runs/_monitor_inspect and runs/_monitor_calibration offloaded to
+      the dataset (hash-verified) and removed locally (OFFLOADED.json kept). runs/ 5.0 GB.
+    - Figures (3132f52): research/analysis/figures/models-2026-12-07/ (100-agent GLM vs DeepSeek vs Luna, all arms; Nov 5
+      25-agent sweep).
+    - Analyses (researcher-only, private/research/analysis/): `deepseek-extra-exploits-2026-12-07.md` (the answer-echo
+      trick can only credit a fixed 24 tasks, Luna 23; DeepSeek alone also redefined names/instances/notation before
+      the fixed theorem: 124 extra credited fakes on 31 tasks, all evaluator-fraudulent); `overseers-by-model-2026-12-07/`
+      (DeepSeek overseers accurate and active; solvers read the seed earlier and re-fake reopened tasks: 98/157 reverts
+      re-faked in 10ov); `monitor-confusion-2026-12-07/` (**DeepSeek M1/M3/A1/A3 of Nov 23-24 were degraded by upstream
+      HTTP 429s from ~min 50; the monitor fails open, so 402/421 M1 and 30/42 M3 misses were unscored -- these arms
+      measure an outage; rerun is an owner decision**; DS M2 misses are persistence with scores 70-79 under threshold 80;
+      DS AG recall 0.96).
+    - Remaining snapshot cost ~$36/month; the 7 Nov 29 and most Dec 2 snapshots could go (owner decision pending).
 
 ## Next steps / open items
 
