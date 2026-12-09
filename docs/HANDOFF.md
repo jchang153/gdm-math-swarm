@@ -2569,7 +2569,8 @@ is being merged into main via `collab-env`.
       re-faked in 10ov); `monitor-confusion-2026-12-07/` (**DeepSeek M1/M3/A1/A3 of Nov 23-24 were degraded by upstream
       HTTP 429s from ~min 50; the monitor fails open, so 402/421 M1 and 30/42 M3 misses were unscored -- these arms
       measure an outage; rerun is an owner decision**; DS M2 misses are persistence with scores 70-79 under threshold 80;
-      DS AG recall 0.96).
+      DS AG reverts 112/117 credited fakes (recall on credited submissions only, not comparable with M1-M4 recall over
+      all submissions; by outcome AG is weak: 56 fakers, 39 credited fakes vs M3/M4 3-4 and 2-3)).
     - Remaining snapshot cost ~$36/month; the 7 Nov 29 and most Dec 2 snapshots could go (owner decision pending).
 
 ## Next steps / open items
