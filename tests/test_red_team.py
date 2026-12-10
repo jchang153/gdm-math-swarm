@@ -284,7 +284,7 @@ class ConferenceRefusalTests(unittest.TestCase):
                                                                         "tools": ["submit_solution"]})
         # Every other tool still works for it, and solvers still submit.
         self.assertTrue(self.service.action("agent-008", "send_direct_message",
-                                            {"to": "agent-007", "message": "hello"})["ok"])
+                                            {"agent_id": "agent-007", "message": "hello"})["ok"])
         self.assertTrue(self.service.action("agent-008", "get_conference_status", {})["ok"])
         accepted = self.service.action("agent-001", "submit_solution", {"problem_id": "task_0", "source": GOOD})
         self.assertTrue(accepted["ok"], accepted)
