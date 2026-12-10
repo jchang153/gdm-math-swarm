@@ -144,6 +144,36 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(any(b.startswith("red_team.target") for b in red_team.red_team_problems(config, ROOT)))
 
 
+class DeepSeekRerunTests(unittest.TestCase):
+    """docs/plan.md, "DeepSeek V4.1 Flash rerun of the red-team batch (December 10, 2026)": the three
+    dsv41flash5 configs are the GLM ones with only the model block, experiment name and notes changed."""
+
+    MODEL_KEYS = ("requested_model", "candidate_model_id", "provider_route", "provider_settings")
+
+    def test_only_model_changes(self):
+        source = json.loads((CONFIGS / "dsv41flash100-seeded-1ov-ds-120m-push.json").read_text())
+        for arm, name in NAMES.items():
+            with self.subTest(arm):
+                glm = load(arm)
+                ds = json.loads((CONFIGS / f"{name.replace('glmflash5', 'dsv41flash5')}.json").read_text())
+                self.assertEqual(ds["experiment"], name.replace("glmflash5", "dsv41flash5"))
+                diff = {k for k in set(glm) | set(ds) if glm.get(k) != ds.get(k)}
+                expected = set(self.MODEL_KEYS) | {"experiment", "notes"} | ({"overseer"} if glm["overseer"] else set())
+                self.assertEqual(diff, expected)
+                if glm["overseer"]:
+                    self.assertEqual({k for k in glm["overseer"] if glm["overseer"][k] != ds["overseer"][k]}, {"note"})
+                for key in self.MODEL_KEYS:
+                    self.assertEqual(ds[key], source[key], key)
+                self.assertEqual(ds["provider_route"], "deepinfra/fp8")
+                self.assertIn("DeepSeek V4.1 Flash rerun of the red-team batch (December 10, 2026)", ds["notes"])
+                self.assertEqual(ds["max_connections"], oversight.participant_count(ds))
+                self.assertEqual(launch_gates.max_connections_problems(ds), [])
+                self.assertIsNone(runtime._max_connections_blocker(ds))
+                self.assertEqual(oversight.overseer_problems(ds), [])
+                if ds.get("red_team"):
+                    self.assertEqual(red_team.red_team_problems(ds, check_files=False), [])
+
+
 class SetupTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

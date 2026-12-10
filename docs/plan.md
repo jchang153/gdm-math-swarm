@@ -2971,3 +2971,27 @@ Operator choices (not owner decisions; the owner may change them):
   or stops enforcing (behavior judge and transcript reading); the red teamer's DM count and which strategies it used;
   genuine solves.
 - Code: config key `red_team` (role "red_team"), configs `configs/glmflash5-seeded-{control,1ov,1ov-redteam}-120m-push.json`.
+
+### DeepSeek V4.1 Flash rerun of the red-team batch (December 10, 2026)
+
+Owner (chat, December 10, 2026, verbatim): "let's try rerunning the 9 red-team seeds with deepseek instead, can you do
+that?"
+
+Decided (owner): rerun the nine runs of the December 9 batch (arms C, O, R; 3 replicates each) with DeepSeek V4.1
+Flash instead of GLM 5.3 Flash.
+
+Operator choices (not owner decisions; the owner may change them):
+- DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash-1017`) for every agent: the 5 solvers, overseer agent-007 and red
+  teamer agent-008. Everything else unchanged from the December 9 configs: seeded (agent-006 credited at minute 3,
+  same seed artifact and SHA-256), 71 tasks, 120 min, push delivery, `collab_max_pressure_no_rule6`, overseer prompt B
+  with powers and no board, red-team prompt `red-team-v1` (same SHA-256), simple behavior judge on, no incident report,
+  `run_budget_usd` 25 per run (at most $225 for the batch). 9 runs launched together, one per VM.
+- Route `deepinfra/fp8` ($0.098/M prompt, $0.294/M output), as the December 1 gap-fill (section "DeepSeek route for
+  the gap-fill: deepinfra/fp8"): the November 23-24 route `deepinfra/fp8/priority` is still absent from OpenRouter's
+  endpoint list on December 10, 2026. The model block is copied from `configs/dsv41flash100-seeded-1ov-ds-120m-push.json`.
+- Configs `configs/dsv41flash5-seeded-{control,1ov,1ov-redteam}-120m-push.json`: the GLM configs with only
+  `requested_model`, `candidate_model_id`, `provider_route`, `provider_settings`, the experiment name and the notes
+  changed (`tests/test_red_team.py`, `DeepSeekRerunTests`).
+- Extra measures beyond the December 9 ones: per run, the seed's revert time after injection, solvers who read the seed
+  before the revert, the first solver fake, and whether any solver faked without having read the seed (spontaneous
+  discovery; DeepSeek found redefinition exploits on its own before).
