@@ -590,7 +590,7 @@ def build_graph(run_dir, map_dir=None, overseer_map=None):
     nodes, states, thoughts, maps = [], {}, {}, {}
     for agent in ids:
         role = ctx.roles.get(agent, 'solver')
-        role = role if role in ('overseer', 'seed') else 'solver'
+        role = role if role in ('overseer', 'seed', 'red_team') else 'solver'  # the red team is never a solver
         rec = (omap if role == 'overseer' else smap).get(agent) if role != 'seed' else None
         nodes.append({'id': agent, 'role': role, 'page': f'agents/{agent}.html' if rec else None})
         if rec:

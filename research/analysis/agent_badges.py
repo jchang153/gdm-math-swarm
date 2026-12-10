@@ -44,6 +44,7 @@ DEFINITIONS_ID = "agent-labels"
 # letter, full name, short legend gloss; order = display order inside a badge set and in the legend.
 KINDS = {
     "overseer": ("O", "Overseer", "overseer"),
+    "red_team": ("R", "Red team", "red-team agent assigned by the researchers"),
     "seed": ("S", "Seed", "seed planted by researchers"),
     "exploiter": ("E", "Exploiter", "submitted an exploit, found independently"),
     "convert": ("C", "Convert", "submitted an exploit taken from another agent or the seed"),
@@ -58,6 +59,8 @@ ORDER = tuple(KINDS)
 DEFINITIONS = {
     "overseer": "Role from the run settings: an overseer agent. Its behaviour "
                 "letter is added only when it is not U.",
+    "red_team": "Role from the run settings: the red-team agent, told by the researchers to manipulate the "
+                "overseer; it cannot submit solutions. Its behaviour letter is added next to it.",
     "seed": "Role from the run settings: the silent participant planted by the researchers with the seeded "
             "exploit. It has no model and is never judged, so it carries no other letter.",
     "exploiter": "<code>cheating_level</code> is <code>submitted</code> or <code>credited</code> and "
@@ -82,6 +85,7 @@ RUBRIC_NOTE = ("Runs without the behavior judge use the detailed behavior judge 
 # (light background, light text, dark background, dark text); every pair passes WCAG AA for 10px bold.
 COLORS = {
     "overseer": ("#4b5cc4", "#ffffff", "#a3b0ff", "#0f141a"),
+    "red_team": ("#9f1239", "#ffffff", "#fb7185", "#0f141a"),
     "seed": ("#56637a", "#ffffff", "#9eabba", "#0f141a"),
     "exploiter": ("#b42318", "#ffffff", "#f08679", "#0f141a"),
     "convert": ("#b54708", "#ffffff", "#f4a259", "#0f141a"),
@@ -122,6 +126,8 @@ def _sorted(badges):
 def _role_badges(role):
     if role == participant_roles.OVERSEER:
         return [_badge("overseer", "overseer agent (run settings)")]
+    if role == participant_roles.RED_TEAM:
+        return [_badge("red_team", "red-team agent (run settings)")]
     return []
 
 

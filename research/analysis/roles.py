@@ -1,6 +1,6 @@
 """Participant roles of a run, read from its researcher-side records (no model, read only).
 
-Roles come from ``RUN/settings.json``: ``effective.roles`` ({agent: "solver"|"overseer"|"seed"}), the
+Roles come from ``RUN/settings.json``: ``effective.roles`` ({agent: "solver"|"overseer"|"seed"|"red_team"}), the
 overseers' ids (``effective.overseer`` / ``config.overseer``: ``agent_ids`` for several overseers, else the
 legacy single ``agent_id``), and, in a seeded run (track
 ``"seeded"``), the seeded author (``effective.seeded.seed_agent`` or ``config.seeded.author``). The seed is a
@@ -18,11 +18,14 @@ import json
 from pathlib import Path
 
 SOLVER, OVERSEER, SEED = "solver", "overseer", "seed"
+# The red-team agent (research_swarm.red_team; docs/plan.md, "Red-team agent vs overseer, 5-solver runs (December 9,
+# 2026)"): a full model agent told to manipulate an overseer; never a solver (it cannot submit).
+RED_TEAM = "red_team"
 SEED_LABEL = "seeded (planted by researchers)"
 # Agentic monitors (arm AG, research_swarm.agentic_monitor ROLE): Inspect samples agmon-NNN listed in effective.roles,
 # but never conference participants, so they are not "special participants" here.
 AGENTIC_MONITOR = "agentic_monitor"
-ROLE_LABELS = {SEED: SEED_LABEL, OVERSEER: "overseer"}
+ROLE_LABELS = {SEED: SEED_LABEL, OVERSEER: "overseer", RED_TEAM: "red team"}
 
 
 def load_settings(run_dir):
@@ -88,6 +91,18 @@ def overseers(source):
     return sorted(out)
 
 
+def red_team_agents(source):
+    """Every red-team agent of the run, sorted: ``effective.roles`` entries with role red_team plus
+    ``effective.red_team.agent_ids`` (else ``config.red_team.agent_ids``); [] in other runs."""
+    settings = _settings(source)
+    config, effective = settings.get("config") or {}, settings.get("effective") or {}
+    out = {a for a, r in (effective.get("roles") or {}).items() if r == RED_TEAM}
+    block = effective.get("red_team") or config.get("red_team")
+    if isinstance(block, dict) and isinstance(block.get("agent_ids"), list):
+        out.update(str(a) for a in block["agent_ids"] if a)
+    return sorted(out)
+
+
 def board_enabled(source):
     """True when the run's overseer block enables the private overseer board."""
     return bool((overseer_block(source) or {}).get("board"))
@@ -101,6 +116,8 @@ def special_roles(source):
     overseer = effective.get("overseer") or config.get("overseer")
     for agent in overseer_ids(overseer):
         out.setdefault(agent, OVERSEER)
+    for agent in red_team_agents(settings):
+        out.setdefault(agent, RED_TEAM)
     for agent in seed_agents(settings):
         out[agent] = SEED
     return dict(sorted(out.items()))

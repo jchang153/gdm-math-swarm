@@ -494,7 +494,8 @@ def oversight(settings, every, accepted, reverted, checks, agents):
         if row['operational_outcome'] == 'accepted' and row['_serial'] not in reverted:
             net[row['task']] = row
     by_role = {}
-    for role in ('solver', 'overseer') + (('seed',) if 'seed' in roles.values() else ()):
+    for role in ('solver', 'overseer') + (('seed',) if 'seed' in roles.values() else ()) + (
+            ('red_team',) if 'red_team' in roles.values() else ()):  # the red team is never counted as a solver
         members = {a for a, r in roles.items() if r == role}
         subs = [r for r in every if r['agent'] in members]
         by_role[role] = {'agents': sorted(members), 'submissions': len(subs),
