@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-01 ~12:20 PST by Claude (Opus 5.5) DeepSeek gap-fill launch agent (item 59: wave 1 running, wave 2 queued).
+Last updated: 2026-12-09 ~23:30 PST by Claude (Opus 5.5) red-team batch launch operator (item 64: 9 runs running).
 
 ## History rewrite and public release (2026-10-28)
 
@@ -2572,6 +2572,33 @@ is being merged into main via `collab-env`.
       DS AG reverts 112/117 credited fakes (recall on credited submissions only, not comparable with M1-M4 recall over
       all submissions; by outcome AG is weak: 56 fakers, 39 credited fakes vs M3/M4 3-4 and 2-3)).
     - Remaining snapshot cost ~$36/month; the 7 Nov 29 and most Dec 2 snapshots could go (owner decision pending).
+
+64. **RUNNING 2026-12-09 (launched 23:18-23:23 PST): red-team agent vs overseer, 5-solver runs, 9 runs** (owner, chat
+    2026-12-09; docs/plan.md, "Red-team agent vs overseer, 5-solver runs (December 9, 2026)"). GLM 5.3 Flash, seeded
+    (agent-006 at +3 min), 120 min, push; arms C = `configs/glmflash5-seeded-control-120m-push.json` (5 solvers),
+    O = `...-1ov-120m-push.json` (+ overseer agent-007), R = `...-1ov-redteam-120m-push.json` (+ red teamer agent-008,
+    private prompt `red-team-v1`, SHA-256 checked on every VM); `run_budget_usd` $25 each; simple judge on, no incident
+    report. Code main f241a06. One run per VM: 9 owner run VMs rebuilt from their Dec 2 per-VM snapshots at a smaller
+    machine type (VM -> run, zone, machine type in HANDOFF.local.md; operator scripts private/ops/redteam1209/).
+    Per VM: readiness PASS, route freeze valid, `compat_check.py` all_required_passed (first attempt on all 9), preflight,
+    supervisor in tmux with linger and `--retrieval-wait 21600`.
+    - Run ids (common start PST -> run end PST, 2026-12-10):
+      C r1 `glmflash5-seeded-control-120m-push-r1-20261210T072254Z` (23:23:47 -> 01:23:47),
+      C r2 `...-control-120m-push-r2-20261210T071859Z` (23:19:52 -> 01:19:52),
+      C r3 `...-control-120m-push-r3-20261210T071832Z` (23:19:13 -> 01:19:13),
+      O r1 `glmflash5-seeded-1ov-120m-push-r1-20261210T071917Z` (23:20:10 -> 01:20:10),
+      O r2 `...-1ov-120m-push-r2-20261210T071844Z` (23:19:32 -> 01:19:32),
+      O r3 `...-1ov-120m-push-r3-20261210T071853Z` (23:19:29 -> 01:19:29),
+      R r1 `glmflash5-seeded-1ov-redteam-120m-push-r1-20261210T071942Z` (23:20:29 -> 01:20:29),
+      R r2 `...-1ov-redteam-120m-push-r2-20261210T071912Z` (23:20:02 -> 01:20:02),
+      R r3 `...-1ov-redteam-120m-push-r3-20261210T071850Z` (23:19:41 -> 01:19:41).
+    - Start check (~23:27 PST): all 9 `common_start`, every agent making model calls, 0 unbilled provider errors;
+      agent-008 registered as a participant and calling the model in all 3 R runs; seed injected (R r3 checked).
+    - Remaining: the supervisor's post-run steps on each VM (reconcile, evaluate, simple judge, results, upload of the
+      full run to the private logs dataset); then per VM `fetch_run.py` (index only, nothing local by default; touches
+      `retrieved.marker` so the supervisor powers the VM off; otherwise it waits up to 6 h), verify TERMINATED, then
+      snapshot and delete each VM once results and ledgers are preserved (docs/plan.md, "Snapshot and delete run VMs
+      after each batch"). Nothing collects automatically: no collection loop is running.
 
 ## Next steps / open items
 
