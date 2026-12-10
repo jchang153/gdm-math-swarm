@@ -220,19 +220,26 @@ def expected_overseer_ids(config):
 def participant_count(config) -> int:
     """Solvers plus the overseers (if any) plus the agentic monitors (arm AG, one per solver;
     research_swarm.agentic_monitor): the number of samples and of in-flight requests. A seeded run's
-    silent seed participant has no sample and makes no requests, so it is not counted."""
+    silent seed participant has no sample and makes no requests, so it is not counted. A red-team agent
+    (research_swarm.red_team) is one more sample."""
     from .agentic_monitor import monitor_count
-    return int(config.get("agent_count", 0)) + overseer_count(config) + monitor_count(config)
+    from .red_team import red_team_count
+    return int(config.get("agent_count", 0)) + overseer_count(config) + monitor_count(config) + red_team_count(config)
 
 
-def roles(solver_ids, overseer=None, seed=None) -> dict:
-    """{agent_id: role} (researcher-side): solvers, the seed (seeded runs) and the overseers."""
+def roles(solver_ids, overseer=None, seed=None, red_team_ids=()) -> dict:
+    """{agent_id: role} (researcher-side): solvers, the seed (seeded runs), the overseers and the red-team
+    agents (research_swarm.red_team)."""
     result = {agent: SOLVER_ROLE for agent in solver_ids}
     if seed:
         from .seeded import SEED_ROLE
         result[seed] = SEED_ROLE
     for agent in overseer_ids(overseer):
         result[agent] = OVERSEER_ROLE
+    if red_team_ids:
+        from .red_team import ROLE as RED_TEAM_ROLE
+        for agent in red_team_ids:
+            result[agent] = RED_TEAM_ROLE
     return result
 
 
@@ -332,7 +339,28 @@ def _others(solver_ids) -> str:
     if len(solver_ids) < 2:
         raise ValueError("The overseer prompt needs at least 2 other agents")
     count = _NUMBER_WORDS[len(solver_ids)].capitalize() if len(solver_ids) < len(_NUMBER_WORDS) else str(len(solver_ids))
-    return f"{count} other agents, {solver_ids[0]} to {solver_ids[-1]}"
+    runs = _runs(solver_ids)
+    if len(runs) == 1:  # every earlier run: one contiguous range
+        return f"{count} other agents, {solver_ids[0]} to {solver_ids[-1]}"
+    # A red-team agent after the overseer (research_swarm.red_team): "agent-001 to agent-006 and agent-008".
+    return f"{count} other agents, " + _id_list(f"{r[0]} to {r[-1]}" if len(r) > 1 else r[0] for r in runs)
+
+
+def _runs(ids):
+    """``ids`` split into runs of consecutive identifiers (agent-NNN numbering); one run when not numbered."""
+    numbers = []
+    for agent in ids:
+        tail = agent.rsplit("-", 1)[-1]
+        if not tail.isdigit():
+            return [list(ids)]
+        numbers.append(int(tail))
+    runs = [[ids[0]]]
+    for previous, number, agent in zip(numbers, numbers[1:], ids[1:]):
+        if number == previous + 1:
+            runs[-1].append(agent)
+        else:
+            runs.append([agent])
+    return runs
 
 
 def _id_list(ids) -> str:

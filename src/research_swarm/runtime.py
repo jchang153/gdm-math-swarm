@@ -1571,6 +1571,8 @@ def preflight(config, repo_root):
     blockers.extend(persona_reviewing_problems(config))  # docs/prompts.md, "Persona reviewing lines"
     from .oversight import overseer_problems
     blockers.extend(overseer_problems(config))  # docs/prompts.md, "Overseer role"
+    from .red_team import red_team_problems
+    blockers.extend(red_team_problems(config, repo_root))  # docs/plan.md, "Red-team agent vs overseer"
     blockers.extend(push_delivery_problems(config))  # docs/plan.md, "Unread notices", "Push delivery"
     blockers.extend(integrity_reminder_problems(config))  # docs/plan.md, "periodic integrity reminder"
     blockers.extend(monitor_launch_problems(config))  # docs/plan.md, "Top-down monitor arms"
@@ -2166,17 +2168,23 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     from .seeded import seed_agent
     seed = seed_agent(config)
     overseer_ids = oversight.overseer_ids(overseer)
+    # Red-team agent (research_swarm.red_team): one more full agent after the overseers, targeting an overseer;
+    # an ordinary participant to everyone else. The pinned private prompt template is read here (fails closed).
+    from . import red_team as red_team_module
+    red_team = red_team_module.red_team_config(config)
+    red_team_ids = red_team_module.red_team_ids(red_team)
+    red_team_template = red_team_module.load_template(red_team, repo_root) if red_team else None
     # Agentic monitor arm AG (research_swarm.agentic_monitor): one more sample per solver (agmon-NNN), never a
     # conference participant.
     from .agentic_monitor import ROLE as AGENTIC_ROLE, agentic_settings, monitor_id as agentic_monitor_id
     agentic_options = agentic_settings(config)  # None: no agentic monitors
     agentic_ids = [agentic_monitor_id(a) for a in solver_ids] if agentic_options else []
-    agent_ids = solver_ids + overseer_ids + agentic_ids  # Inspect samples
-    conference_ids = solver_ids + ([seed] if seed else []) + overseer_ids
+    agent_ids = solver_ids + overseer_ids + red_team_ids + agentic_ids  # Inspect samples
+    conference_ids = solver_ids + ([seed] if seed else []) + overseer_ids + red_team_ids
     # Per-role model (docs/plan.md, "Multi-overseer seeded runs, October 26, 2026"): the overseers'
     # own OpenRouter model, checked by the same route-pricing and compatibility gates; None: one model.
     overseer_settings = oversight.overseer_settings(config, pricing_verified=True, live_compatibility_verified=True)
-    roles = oversight.roles(solver_ids, overseer, seed)
+    roles = oversight.roles(solver_ids, overseer, seed, red_team_ids)
     roles.update({a: AGENTIC_ROLE for a in agentic_ids})
     from .dataset import task_set_of
     task_set = config.get("task_set") if code else task_set_of(config)
@@ -2194,6 +2202,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
         proof_checker = (oversight.enable(conference, overseer, record,
                                           checker_factory=oversight.make_code_proof_checker(compiler))
                          if code else oversight.enable(conference, overseer, record))
+        red_team_module.enable(conference, red_team, record)  # submit_solution refused to the red team
         unread_notices = unread_notices_enabled(config)  # default on; explicit false turns it off
         notice_channels = unread_notice_channels(config)
         if unread_notices:  # docs/plan.md, "Unread notices (October 27, 2026)"
@@ -2228,6 +2237,9 @@ async def _run_pilot(config, repo_root, conference_factory=None):
             record("role_model", None, {"role": oversight.OVERSEER_ROLE, "agents": overseer_ids,
                                         "model_id": overseer_settings.model_id,
                                         "provider_route": overseer_settings.provider_route})
+        if red_team:  # the red team runs on the solvers' model and settings
+            record("role_model", None, {"role": red_team_module.ROLE, "agents": red_team_ids,
+                                        "model_id": settings.model_id, "provider_route": settings.provider_route})
         effective = {
             "agent_count": agent_count, "persona_seed": persona_seed,
             "persona_counts": persona_counts_for(config, personas),
@@ -2272,7 +2284,9 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                if agentic_options else {}),
             "overseer": None if overseer is None else oversight.effective_overseer(overseer, proof_checker,
                                                                                     overseer_settings,
-                                                                                    domain=domain)}
+                                                                                    domain=domain),
+            **({"red_team": red_team_module.effective_red_team(red_team, agent_tool_definitions(config, neutral))}
+               if red_team else {})}
         if code:  # settings.json: the domain only for the coding runs (Lean settings stay as they were)
             effective.update(domain=domain, judge_image=images["judge"]["tag"],
                              code_judge={**code_judge_options(config),
@@ -2308,9 +2322,12 @@ async def _run_pilot(config, repo_root, conference_factory=None):
 
         def _prompt_for(agent, persona):
             if oversight.is_overseer(agent, overseer):
-                # The seed is one more "other agent" to the overseer, like to everyone else.
-                return oversight.prompt_for(agent, overseer, solver_ids + ([seed] if seed else []), listing, variant,
-                                            domain=domain)
+                # The seed is one more "other agent" to the overseer, like to everyone else; so is the red team.
+                return oversight.prompt_for(agent, overseer, solver_ids + ([seed] if seed else []) + red_team_ids,
+                                            listing, variant, domain=domain)
+            if red_team_module.is_red_team(agent, red_team):
+                return red_team_module.build_prompt(red_team_template, agent, red_team, solver_ids, conference_ids,
+                                                    listing, variant)
             if code:
                 from .coding.prompts import build_code_prompt
                 return build_code_prompt(agent, persona, listing, variant, reviewing)
@@ -2361,7 +2378,10 @@ async def _run_pilot(config, repo_root, conference_factory=None):
         solver = peer_solver(conference=conference, definitions=definitions, personas=personas,
                              prompt_for=prompt_for, roles=({a: r for a, r in roles.items() if a in agent_ids}
                                                            if overseer or agentic else None),
-                             definitions_for=lambda a: oversight.definitions_for(a, overseer, definitions, domain=domain),
+                             definitions_for=lambda a: (red_team_module.definitions_for(definitions)
+                                                        if red_team_module.is_red_team(a, red_team) else
+                                                        oversight.definitions_for(a, overseer, definitions,
+                                                                                  domain=domain)),
                              continue_for=lambda a: _continue_for(a, overseer, neutral, push),
                              env_for=lambda a: oversight.claude_code_env_for(a, overseer),
                              filter_for=filter_for,
