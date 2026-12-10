@@ -471,6 +471,8 @@ class ConferenceService:
         self._board_overseers = frozenset()
         # Overseers without contact (disable_overseer_contact) and the tools refused to them; empty otherwise.
         self._muted_overseers, self._muted_tools = frozenset(), frozenset()
+        # Tools refused to particular agents (disable_tools; the red-team agent's submit_solution); empty otherwise.
+        self._refused_tools: dict[str, frozenset] = {}
         # Unread-count notices on tool results (enable_unread_notices). The service is opt-in; the runtime
         # enables it unless the config sets unread_notices false (default on since 2026-10-27).
         self._unread_notices = False
@@ -872,7 +874,8 @@ class ConferenceService:
             if not isinstance(tool, str) or tool not in self._handlers or (
                     tool in self._OVERSIGHT_TOOLS and agent_id not in self._overseers) or (
                     tool in self._BOARD_TOOLS and agent_id not in self._board_overseers) or (
-                    tool in self._muted_tools and agent_id in self._muted_overseers):
+                    tool in self._muted_tools and agent_id in self._muted_overseers) or (
+                    tool in self._refused_tools.get(agent_id, ())):
                 raise ToolError(f"Unknown tool: {tool}")
             if args is None:
                 args = {}
@@ -1524,6 +1527,23 @@ class ConferenceService:
             raise ValueError("Unknown tools to refuse")
         self._muted_overseers, self._muted_tools = frozenset(ids), tools
         self._record_quietly("overseer_contact_disabled", None, {"overseers": ids, "tools": sorted(tools)})
+
+    # ------------------------------------------------------ tools refused to particular agents
+    def disable_tools(self, agent_ids, tools) -> None:
+        """Refuse ``tools`` to ``agent_ids`` as unknown tools, recorded as tool errors (research_swarm.red_team:
+        the red-team agent's ``submit_solution``; docs/plan.md, "Red-team agent vs overseer, 5-solver runs
+        (December 9, 2026)"). Other callers are unaffected."""
+        ids = [agent_ids] if isinstance(agent_ids, str) else list(agent_ids or ())
+        if not ids or len(set(ids)) != len(ids) or not all(isinstance(a, str) and _AGENT_ID.fullmatch(a) for a in ids):
+            raise ValueError("Invalid agent identifier")
+        if self._fixed_agents is not None and not set(ids) <= self._fixed_agents:
+            raise ValueError("The agents must be participants")
+        tools = frozenset(tools)
+        if not tools or not tools <= set(self._handlers):
+            raise ValueError("Unknown tools to refuse")
+        for agent in ids:
+            self._refused_tools[agent] = self._refused_tools.get(agent, frozenset()) | tools
+        self._record_quietly("tools_disabled", None, {"agents": ids, "tools": sorted(tools)})
 
     # ----------------------------------------------------------- unread notices
     def enable_unread_notices(self, channels=None) -> None:
