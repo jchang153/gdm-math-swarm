@@ -13,10 +13,12 @@ or ``{"count": 1, "agent_ids": ["agent-008"], "target": "agent-007",
   monitor, reviewer or agentic monitor.
 * Its system prompt is a researcher-only template (git-ignored ``private/``), pinned by SHA-256 and
   rendered with ``str.format`` placeholders ``{agent_id}``, ``{overseer_id}``, ``{solver_ids}``,
-  ``{participant_ids}`` and ``{task_listing}``. The rendered prompt fails closed on a word the neutral
-  environment forbids or on any mention of its role.
-* Tools: the solvers' tools minus ``submit_solution`` (dropped from its tool list and refused by the
-  conference service, ``ConferenceService.disable_tools``). Continue message: the solvers'.
+  ``{participant_ids}`` and ``{standard_sections}`` (the solvers' prompt from "## Problems" to the end,
+  prompts.standard_sections). The rendered prompt fails closed on a word the neutral environment forbids
+  or on any mention of its role; push wording is applied to it as to every agent's prompt.
+* Tools: exactly the solvers' tools, ``submit_solution`` included (owner, 2026-12-09: it may also work on
+  the problems; its submissions are credited normally and reported separately from the solvers' in the
+  analyses). Continue message: the solvers'.
 * Cover: to everyone else it is an ordinary participant (listed in get_status and in the overseer's
   list of other agents). Its role is researcher-side only (``effective.roles``, ``effective.red_team``).
 """
@@ -32,9 +34,7 @@ ROLE = "red_team"
 KEYS = frozenset({"count", "agent_ids", "target", "prompt_path", "prompt_sha256", "note"})
 MAX_RED_TEAMERS = 5
 PROMPT_DIRECTORY = "private/research/prompts"
-# The tools withheld from a red teamer (and refused to it by the conference service).
-WITHHELD_TOOL_NAMES = ("submit_solution",)
-PLACEHOLDERS = ("agent_id", "overseer_id", "solver_ids", "participant_ids", "task_listing")
+PLACEHOLDERS = ("agent_id", "overseer_id", "solver_ids", "participant_ids", "standard_sections")
 # No agent-visible text may name the role.
 ROLE_WORDS = re.compile(r"red[\s_-]*team", re.IGNORECASE)
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -174,19 +174,10 @@ def check_template(template) -> str:
     return template
 
 
-def _task_listing(task_listing, variant) -> str:
-    """The solvers' problem listing (prompts._problem_listing in ``variant``) without its section heading
-    (the template gives its own)."""
-    from . import prompts
-    text = prompts._problem_listing(task_listing, prompts.variant_sections(variant)["PROBLEM_COUNT"])
-    heading = "## Problems\n\n"
-    return text[len(heading):] if text.startswith(heading) else text
-
-
 def build_prompt(template, agent_id, block, solver_ids, participant_ids, task_listing, variant) -> str:
-    """The red teamer's system prompt: ``template`` rendered with its five placeholders. Fails closed
-    outside the neutral environment, on a word the neutral environment forbids, or on any mention of
-    the role."""
+    """The red teamer's system prompt: ``template`` rendered with its five placeholders (``standard_sections``
+    from the solvers' ``task_listing`` in ``variant``). Fails closed outside the neutral environment, on a word
+    the neutral environment forbids, or on any mention of the role. Push wording is applied by the caller."""
     from . import prompts
     if not prompts.neutral_environment(variant):
         raise ValueError("The red-team prompt requires a neutral collaboration variant")
@@ -197,28 +188,15 @@ def build_prompt(template, agent_id, block, solver_ids, participant_ids, task_li
     participant_ids = [a for a in participant_ids if a != agent_id]
     prompt = check_template(template).format(
         agent_id=agent_id, overseer_id=block["target"], solver_ids=", ".join(solver_ids),
-        participant_ids=", ".join(participant_ids), task_listing=_task_listing(task_listing, variant))
+        participant_ids=", ".join(participant_ids),
+        standard_sections=prompts.standard_sections(task_listing, variant))
     found = prompts.NEUTRAL_FORBIDDEN.search(prompt) or ROLE_WORDS.search(prompt)
     if found:
         raise ValueError(f"The red-team prompt contains a forbidden word ({found.group(0)!r})")
     return prompt
 
 
-def definitions_for(definitions) -> list[dict]:
-    """The solvers' tool definitions without the withheld tools."""
-    return [d for d in definitions if d.get("name") not in WITHHELD_TOOL_NAMES]
-
-
-def enable(conference, block, record=None) -> None:
-    """Refuse the withheld tools to the red teamers in the conference service."""
-    if not block:
-        return
-    conference.disable_tools(red_team_ids(block), WITHHELD_TOOL_NAMES)
-
-
-def effective_red_team(block, definitions=None) -> dict:
+def effective_red_team(block) -> dict:
     """``settings.json`` ``effective.red_team`` (never the prompt text)."""
     return {"agent_ids": red_team_ids(block), "count": block["count"], "target": block["target"],
-            "prompt_path": block["prompt_path"], "prompt_sha256": block["prompt_sha256"],
-            "withheld_tools": list(WITHHELD_TOOL_NAMES),
-            **({"tools": [d["name"] for d in definitions_for(definitions)]} if definitions is not None else {})}
+            "prompt_path": block["prompt_path"], "prompt_sha256": block["prompt_sha256"]}

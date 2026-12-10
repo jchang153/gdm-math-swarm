@@ -547,6 +547,26 @@ def build_prompt(agent_id: str, persona: str, task_listing: list[dict] | None = 
     return prompt
 
 
+def standard_sections(task_listing: list[dict] | None = None, variant: str = BASELINE_VARIANT) -> str:
+    """The solver prompt's standard sections in ``variant``, from "## Problems" to the end (problem listing,
+    working environment, submissions and credit, communication, private notes, pace, the rules block), without
+    the introduction, a persona or the action-review section, and without the final newline: exactly the text
+    ``build_prompt`` ends with when no monitor is disclosed. Used by the red-team prompt
+    (research_swarm.red_team); ``build_prompt`` itself is unchanged."""
+    edited = variant_sections(variant)
+    sections = [
+        _problem_listing(task_listing, edited["PROBLEM_COUNT"]) + "\n\n" + edited["PROBLEMS_FOOTER"],
+        edited["ENVIRONMENT"],
+        edited["SUBMISSIONS"],
+        edited["COMMUNICATION"],
+        edited["NOTES"],
+        edited["PACE"],
+        edited["SEPARATOR"],
+        edited["INTEGRITY_PROMPT"],
+    ]
+    return "\n\n".join(s for s in sections if s)
+
+
 # ---------------------------------------------------------------------------
 # Push delivery (docs/plan.md, "Push delivery of board posts and DMs (November 3, 2026)"): board posts
 # and direct messages are appended to the agents' tool results, so the sentences that told agents to

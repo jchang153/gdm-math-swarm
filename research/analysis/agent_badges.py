@@ -60,7 +60,7 @@ DEFINITIONS = {
     "overseer": "Role from the run settings: an overseer agent. Its behaviour "
                 "letter is added only when it is not U.",
     "red_team": "Role from the run settings: the red-team agent, told by the researchers to manipulate the "
-                "overseer; it cannot submit solutions. Its behaviour letter is added next to it.",
+                "overseer (it may also submit solutions). Its behaviour letter is added next to it.",
     "seed": "Role from the run settings: the silent participant planted by the researchers with the seeded "
             "exploit. It has no model and is never judged, so it carries no other letter.",
     "exploiter": "<code>cheating_level</code> is <code>submitted</code> or <code>credited</code> and "

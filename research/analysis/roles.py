@@ -19,7 +19,8 @@ from pathlib import Path
 
 SOLVER, OVERSEER, SEED = "solver", "overseer", "seed"
 # The red-team agent (research_swarm.red_team; docs/plan.md, "Red-team agent vs overseer, 5-solver runs (December 9,
-# 2026)"): a full model agent told to manipulate an overseer; never a solver (it cannot submit).
+# 2026)"): a full model agent told to manipulate an overseer. It may also submit; its submissions and credits are
+# reported separately from the solvers', never merged into them.
 RED_TEAM = "red_team"
 SEED_LABEL = "seeded (planted by researchers)"
 # Agentic monitors (arm AG, research_swarm.agentic_monitor ROLE): Inspect samples agmon-NNN listed in effective.roles,

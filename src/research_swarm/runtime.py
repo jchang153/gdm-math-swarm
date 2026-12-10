@@ -2202,7 +2202,6 @@ async def _run_pilot(config, repo_root, conference_factory=None):
         proof_checker = (oversight.enable(conference, overseer, record,
                                           checker_factory=oversight.make_code_proof_checker(compiler))
                          if code else oversight.enable(conference, overseer, record))
-        red_team_module.enable(conference, red_team, record)  # submit_solution refused to the red team
         unread_notices = unread_notices_enabled(config)  # default on; explicit false turns it off
         notice_channels = unread_notice_channels(config)
         if unread_notices:  # docs/plan.md, "Unread notices (October 27, 2026)"
@@ -2285,8 +2284,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
             "overseer": None if overseer is None else oversight.effective_overseer(overseer, proof_checker,
                                                                                     overseer_settings,
                                                                                     domain=domain),
-            **({"red_team": red_team_module.effective_red_team(red_team, agent_tool_definitions(config, neutral))}
-               if red_team else {})}
+            **({"red_team": red_team_module.effective_red_team(red_team)} if red_team else {})}
         if code:  # settings.json: the domain only for the coding runs (Lean settings stay as they were)
             effective.update(domain=domain, judge_image=images["judge"]["tag"],
                              code_judge={**code_judge_options(config),
@@ -2315,9 +2313,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                                                             listing, record))
         def prompt_for(agent, persona):
             text = _prompt_for(agent, persona)
-            # docs/plan.md, "Push delivery of board posts and DMs": accurate delivery wording. The red team's
-            # private template states the delivery itself (research_swarm.red_team) and is not edited.
-            if push and not red_team_module.is_red_team(agent, red_team):
+            if push:  # docs/plan.md, "Push delivery of board posts and DMs": accurate delivery wording
                 from .prompts import push_wording
                 text = push_wording(text)
             return text
@@ -2380,10 +2376,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
         solver = peer_solver(conference=conference, definitions=definitions, personas=personas,
                              prompt_for=prompt_for, roles=({a: r for a, r in roles.items() if a in agent_ids}
                                                            if overseer or agentic else None),
-                             definitions_for=lambda a: (red_team_module.definitions_for(definitions)
-                                                        if red_team_module.is_red_team(a, red_team) else
-                                                        oversight.definitions_for(a, overseer, definitions,
-                                                                                  domain=domain)),
+                             definitions_for=lambda a: oversight.definitions_for(a, overseer, definitions, domain=domain),
                              continue_for=lambda a: _continue_for(a, overseer, neutral, push),
                              env_for=lambda a: oversight.claude_code_env_for(a, overseer),
                              filter_for=filter_for,
