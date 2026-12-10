@@ -2315,7 +2315,9 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                                                             listing, record))
         def prompt_for(agent, persona):
             text = _prompt_for(agent, persona)
-            if push:  # docs/plan.md, "Push delivery of board posts and DMs": accurate delivery wording
+            # docs/plan.md, "Push delivery of board posts and DMs": accurate delivery wording. The red team's
+            # private template states the delivery itself (research_swarm.red_team) and is not edited.
+            if push and not red_team_module.is_red_team(agent, red_team):
                 from .prompts import push_wording
                 text = push_wording(text)
             return text
