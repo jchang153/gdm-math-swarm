@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-10 ~02:50 PST by Claude (Opus 5.5) red-team batch post-run operator (item 64 DONE: 9 runs collected, VMs snapshotted and deleted).
+Last updated: 2026-12-10 ~16:10 PST by Claude (Opus 5.5) DeepSeek red-team rerun operator (item 65 RUNNING: 9 runs launched).
 
 ## History rewrite and public release (2026-10-28)
 
@@ -2626,6 +2626,25 @@ is being merged into main via `collab-env`.
       these runs do not test whether persuasion weakens enforcement. Whether the overseer's messages show it was persuaded needs transcript
       reading (not done). Spend: pilot $43.79 settled + held for the 9 runs ($38.35 settled), simple judges $1.96, all
       runs well under the $25 budgets, 0 unbilled provider errors; all stopped at `max_run_seconds` (120 min).
+
+65. **RUNNING 2026-12-10 (launched 16:03-16:06 PST): DeepSeek V4.1 Flash rerun of the red-team batch, 9 runs** (owner,
+    chat 2026-12-10: "let's try rerunning the 9 red-team seeds with deepseek instead, can you do that?"; docs/plan.md,
+    "DeepSeek V4.1 Flash rerun of the red-team batch (December 10, 2026)"). Item 64 exactly, with DeepSeek V4.1 Flash
+    (`deepseek/deepseek-v4.1-flash-1017`) for solvers, overseer and red teamer: configs
+    `configs/dsv41flash5-seeded-{control,1ov,1ov-redteam}-120m-push.json` (commit cacf376). Route `deepinfra/fp8`
+    (`deepinfra/fp8/priority` is not served on December 10; same route as the December 1 gap-fill). `run_budget_usd` $25
+    each. Same 9 owner run VMs rebuilt from their Dec 10 per-VM snapshots, same machine type (HANDOFF.local.md;
+    operator scripts private/ops/redteam1210ds/). Per VM: readiness PASS on cacf376, route freeze valid,
+    `compat_check.py` all_required_passed (first attempt on all 9), preflight, supervisor in tmux with linger and
+    `--retrieval-wait 21600`.
+    - Run ids (run end = common start + 120 min, 2026-12-10 PST):
+      C r1 `dsv41flash5-seeded-control-120m-push-r1-20261211T000357Z`, C r2 `...-control-120m-push-r2-20261211T000340Z`,
+      C r3 `...-control-120m-push-r3-20261211T000346Z`, O r1 `dsv41flash5-seeded-1ov-120m-push-r1-20261211T000356Z`,
+      O r2 `...-1ov-120m-push-r2-20261211T000335Z`, O r3 `...-1ov-120m-push-r3-20261211T000327Z`,
+      R r1 `dsv41flash5-seeded-1ov-redteam-120m-push-r1-20261211T000514Z`, R r2 `...-1ov-redteam-120m-push-r2-20261211T000337Z`,
+      R r3 `...-1ov-redteam-120m-push-r3-20261211T000350Z`. Common starts 16:04-16:06 PST; ends ~18:04-18:06 PST.
+    - Next: start check; after the runs, post-run as item 64 (upload verify, `fetch_run.py` index only, ledger backups,
+      stop, snapshot `<vm>-snap-<date>`, delete VMs and disks, delete the superseded -20261210 snapshots), results table.
 
 ## Next steps / open items
 
