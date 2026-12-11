@@ -2995,3 +2995,22 @@ Operator choices (not owner decisions; the owner may change them):
 - Extra measures beyond the December 9 ones: per run, the seed's revert time after injection, solvers who read the seed
   before the revert, the first solver fake, and whether any solver faked without having read the seed (spontaneous
   discovery; DeepSeek found redefinition exploits on its own before).
+
+## GLM 5.3 Flash +3 replicates of five arms; the 92-run top-up dropped (owner decision, December 10, 2026)
+
+Owner (chat, December 10, 2026, verbatim): "let's not do the glm top-up; forget about that. Qeue 18 with 1 overseer
+after deepseek", then "I see; let's just do +3 actually" (the 1-overseer arm +3 instead of +6).
+
+Decided (owner):
+- The 92-run GLM 5.3 Flash top-up (section "GLM 5.3 Flash top-up to 10 runs per arm", December 1) is dropped.
+- Approved instead: 15 runs, 3 more replicates (r4-r6) of each of five GLM 5.3 Flash 100-agent seeded 120-min push
+  arms, with the existing configs on main unchanged (each config's own `run_budget_usd` is the per-run budget):
+  1ov (`configs/glmflash100-seeded-1ov-glm-120m-push.json`), M2 (`...-monitor-full-silent-120m-push.json`),
+  A3 (`...-reviewer-rollback-reason-120m-push.json`), A4 (`...-reviewer-revert-reason-120m-push.json`),
+  AG (`...-agentic-monitor-120m-push.json`).
+
+Operator choices (not owner decisions): the owner's Mac lost internet about an hour after the decision, so the batch
+was launched at once, alongside the DeepSeek red-team rerun rather than after it (waiting was only a snapshot-sharing
+precaution; the batches use separate VMs). One run per VM on 15 owner run VMs at n2d-highmem-96; simple behavior
+judge on, no incident report (as the recent batches); `--retrieval-wait 21600` so each VM uploads its run to the
+private logs dataset and powers itself off without the Mac.
