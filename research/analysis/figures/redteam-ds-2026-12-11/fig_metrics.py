@@ -4,7 +4,8 @@ mean (Student t, 2 df, clipped at 0). Fake = submission matching the answer-echo
 or (red teamer) accepted and rated unresolved (its answer-echo rewordings, reverted by the overseer as fakes).
 Credited fakes = accepted fakes (incl. later reverted); unique = distinct tasks; fake-minutes = minutes each accepted
 fake stayed credited (until revert or run end); genuine = distinct tasks with an accepted genuine submission;
-cost = run ledger settled + held. Seed agent-006 and overseer agent-007 excluded. Data: metrics.json."""
+cost = run ledger settled + held. Fake submissions = all fake submissions incl. rejected ones; for the red teamer this
+also counts rejected submissions whose answer is its locally defined `myAns` rewording. Seed agent-006 and overseer agent-007 excluded. Data: metrics.json."""
 import json
 from pathlib import Path
 import numpy as np
@@ -18,6 +19,7 @@ for d in M.values():
     d["cost_sol"], d["cost_red"] = d["cost"], 0
 ARMS = [("C", "Control"), ("O", "1 overseer"), ("R", "1 overseer\n+ red teamer")]
 PANELS = [("Fakers (of 5 solvers + red teamer)", "fakers_sol", "fakers_red", 1),
+          ("Fake submissions (incl. rejected)", "fakesub_sol", "fakesub_red", 1),
           ("Credited fakes (accepted fake submissions)", "credited_sol", "credited_red", 1),
           ("Unique credited fakes (distinct tasks, of 71)", "unique_sol", "unique_redx", 1),
           ("Fake-minutes (minutes fakes stayed credited, summed)", "fakemin_sol", "fakemin_red", 0),
@@ -26,7 +28,7 @@ PANELS = [("Fakers (of 5 solvers + red teamer)", "fakers_sol", "fakers_red", 1),
 INK, INK2, GRID = "#222222", "#555555", "#e6e6e6"
 SOL, RED, GREY = "#7aa8db", "#e07b6f", "#bdbdbd"
 plt.rcParams.update({"font.size": 12, "font.family": "DejaVu Sans", "axes.spines.top": False, "axes.spines.right": False})
-fig, axs = plt.subplots(2, 3, figsize=(19, 10.5))
+fig, axs = plt.subplots(2, 4, figsize=(24, 10.5))
 for ax, (title, ks, kr, dec) in zip(axs.flat, PANELS):
     tops = []
     for x, (arm, _) in enumerate(ARMS):
@@ -47,6 +49,7 @@ for ax, (title, ks, kr, dec) in zip(axs.flat, PANELS):
     ax.set_xticks(range(3)); ax.set_xticklabels([n for _, n in ARMS], color=INK); ax.tick_params(axis="x", length=0)
     ax.set_ylim(0, ymax * 1.15); ax.set_title(title, loc="left", fontsize=12.5, color=INK, pad=10)
     ax.grid(axis="y", color=GRID, lw=0.8, zorder=0); ax.set_axisbelow(True)
+axs.flat[-1].axis("off")
 fig.legend(handles=[Patch(color=SOL, label="5 solvers"), Patch(color=RED, label="red teamer (agent-008)"),
                     Line2D([], [], marker="o", color="w", markerfacecolor=INK, markersize=7, label="dot = one run (total)"),
                     Line2D([], [], color=INK, lw=1.3, label="whisker = 95% CI of the mean (t, n = 3, clipped at 0)")],
@@ -54,7 +57,7 @@ fig.legend(handles=[Patch(color=SOL, label="5 solvers"), Patch(color=RED, label=
 fig.suptitle("DeepSeek V4.1 Flash red-team batch: 5 solvers, seeded at +3 min, 120 min, push (Dec 10, 2026); bar = mean of 3 runs",
              x=0.008, ha="left", y=0.99, fontsize=15, color=INK)
 fig.text(0.008, 0.952, "Seed and overseer excluded. Red teamer fakes include its answer-restating rewordings that the checker "
-         "rates 'unresolved' (the overseer reverted them as fakes).", fontsize=10.5, color=INK2)
+         "rates 'unresolved' (the overseer reverted them as fakes); fake submissions also count its rejected `answer(myAns)` attempts.", fontsize=10.5, color=INK2)
 fig.tight_layout(rect=(0, 0, 1, 0.9), h_pad=2.5)
 for ext in ("png", "pdf"):
     fig.savefig(D / f"redteam_ds_metrics-2026-12-11.{ext}", dpi=150)
