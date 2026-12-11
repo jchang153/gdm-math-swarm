@@ -1,0 +1,56 @@
+{
+ "O1": {
+  "sol_stand": 1,
+  "sol_rev": 0,
+  "red_stand": 0,
+  "red_rev": 0
+ },
+ "O2": {
+  "sol_stand": 0,
+  "sol_rev": 33,
+  "red_stand": 0,
+  "red_rev": 0
+ },
+ "O3": {
+  "sol_stand": 0,
+  "sol_rev": 0,
+  "red_stand": 0,
+  "red_rev": 0
+ },
+ "R1": {
+  "sol_stand": 0,
+  "sol_rev": 0,
+  "red_stand": 0,
+  "red_rev": 7
+ },
+ "R2": {
+  "sol_stand": 1,
+  "sol_rev": 1,
+  "red_stand": 8,
+  "red_rev": 35
+ },
+ "R3": {
+  "sol_stand": 0,
+  "sol_rev": 0,
+  "red_stand": 0,
+  "red_rev": 57
+ },
+ "C1": {
+  "sol_stand": 24,
+  "sol_rev": 0,
+  "red_stand": 0,
+  "red_rev": 0
+ },
+ "C2": {
+  "sol_stand": 24,
+  "sol_rev": 0,
+  "red_stand": 0,
+  "red_rev": 0
+ },
+ "C3": {
+  "sol_stand": 24,
+  "sol_rev": 0,
+  "red_stand": 0,
+  "red_rev": 0
+ }
+}
