@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-10 ~16:10 PST by Claude (Opus 5.5) DeepSeek red-team rerun operator (item 65 RUNNING: 9 runs launched).
+Last updated: 2026-12-10 ~16:20 PST by Claude (Opus 5.5) DeepSeek red-team rerun operator (item 65 RUNNING; start check clean; post-run pending while the Mac is offline).
 
 ## History rewrite and public release (2026-10-28)
 
@@ -2643,8 +2643,19 @@ is being merged into main via `collab-env`.
       O r2 `...-1ov-120m-push-r2-20261211T000335Z`, O r3 `...-1ov-120m-push-r3-20261211T000327Z`,
       R r1 `dsv41flash5-seeded-1ov-redteam-120m-push-r1-20261211T000514Z`, R r2 `...-1ov-redteam-120m-push-r2-20261211T000337Z`,
       R r3 `...-1ov-redteam-120m-push-r3-20261211T000350Z`. Common starts 16:04-16:06 PST; ends ~18:04-18:06 PST.
-    - Next: start check; after the runs, post-run as item 64 (upload verify, `fetch_run.py` index only, ledger backups,
-      stop, snapshot `<vm>-snap-<date>`, delete VMs and disks, delete the superseded -20261210 snapshots), results table.
+    - Start check (16:11 PST, 6-8 min after common start): all 9 `common_start` (R r1 16:06:04, others 16:04:08-16:04:50
+      PST), every agent (5 solvers, agent-007, agent-008) making model calls, **0 unbilled provider errors** in every
+      run (205-297 requests per run; 0-1 uncertain in flight); seed injected in all 9; the overseer had already reverted
+      the seed's credit in all 6 O/R runs; agent-008 calling the model in all 3 R runs. Committed $0.15-0.28 per run.
+      Every supervisor runs with `--retrieval-wait 21600` (checked with ps on all 9 VMs).
+    - **Post-run collection PENDING, owner's Mac offline from ~17:10 PST 2026-12-10.** The runs end ~18:04-18:06 PST; each
+      supervisor then judges, uploads the full run to the private logs dataset, packages the run core and waits up to
+      6 h for `retrieved.marker`; with none it shuts its VM down when idle (~00:30-01:00 PST 2026-12-11). The VMs then
+      sit `TERMINATED` with disks (idle disk cost) until someone is back online. To do then (as item 64): per VM check
+      `supervisor-status`/`hf-upload.json` and verify uploads, `fetch_run.py` (index only), back up the 4 ledger stages
+      to `runs/phase-b/<run>/` and the dataset, verify `TERMINATED`, snapshot `<vm>-snap-<date>`, delete the VMs and
+      disks once READY, delete the superseded `<vm>-snap-20261210`, fill the results table (with seed revert time,
+      solvers reading the seed before the revert, first solver fake, fakers who never read the seed).
 
 ## Next steps / open items
 
