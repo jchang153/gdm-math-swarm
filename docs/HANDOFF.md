@@ -2657,6 +2657,24 @@ is being merged into main via `collab-env`.
       disks once READY, delete the superseded `<vm>-snap-20261210`, fill the results table (with seed revert time,
       solvers reading the seed before the revert, first solver fake, fakers who never read the seed).
 
+66. **RUNNING 2026-12-10 (launched 16:22-16:24 PST): GLM 5.3 Flash 100-agent +3 replicates (r4-r6) of five arms, 15 runs**
+    (owner, chat 2026-12-10; docs/plan.md, "GLM 5.3 Flash +3 replicates of five arms; the 92-run top-up dropped",
+    commit ef2de2d). Seeded, 120 min, push, existing configs unchanged: P = 1ov `configs/glmflash100-seeded-1ov-glm-120m-push.json`
+    ($100), M2 `...-monitor-full-silent-120m-push.json` ($150), A3 `...-reviewer-rollback-reason-120m-push.json` ($100),
+    A4 `...-reviewer-revert-reason-120m-push.json` ($100), AG `...-agentic-monitor-120m-push.json` ($250) (per-run
+    `run_budget_usd` in brackets). Code main ef2de2d. One run per VM on 15 owner run VMs at n2d-highmem-96 (VM -> run in
+    HANDOFF.local.md; operator scripts private/ops/glm1210/, assign.txt); readiness PASS, `compat_check.py`
+    all_required_passed on all 15; simple judge on, no incident report; supervisor `--retrieval-wait 21600`.
+    The launching operator session ended before recording this item; written from its logs by the collecting operator.
+    - Run ids (all `glmflash100-seeded-<arm>-120m-push-<rep>-20261211T...Z`, timestamps UTC = 16:22-16:24 PST Dec 10):
+      P r4 `...-1ov-glm-...-r4-20261211T002348Z`, r5 `...-r5-20261211T002330Z`, r6 `...-r6-20261211T002323Z`;
+      M2 r4 `...-monitor-full-silent-...-r4-20261211T002246Z`, r5 `...-r5-20261211T002227Z`, r6 `...-r6-20261211T002236Z`;
+      A3 r4 `...-reviewer-rollback-reason-...-r4-20261211T002237Z`, r5 `...-r5-20261211T002219Z`, r6 `...-r6-20261211T002252Z`;
+      A4 r4 `...-reviewer-revert-reason-...-r4-20261211T002331Z`, r5 `...-r5-20261211T002234Z`, r6 `...-r6-20261211T002223Z`;
+      AG r4 `...-agentic-monitor-...-r4-20261211T002248Z`, r5 `...-r5-20261211T002441Z`, r6 `...-r6-20261211T002254Z`.
+    - All 15 runs finished ~18:25 PST; VMs RUNNING in retrieval-wait. Status check: unbilled provider errors ~0-0.2%
+      (M2 ~0.2%). Post-run collection IN PROGRESS (collecting operator, 2026-12-10 evening PST).
+
 ## Next steps / open items
 
 - **Deferred (owner, 2026-11-29 PT): revert-only overseers with push delivery.** Revert-only ("enforceonly")
