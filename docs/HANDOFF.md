@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-10 ~21:40 PST by Claude (Opus 5.5) DeepSeek red-team rerun post-run operator (item 65 DONE: collected, results table, VMs snapshotted and deleted).
+Last updated: 2026-12-14 ~04:15 PST by Claude (Opus 5.5) RunPod batch operator (item 67: DeepSeek self-hosted smoke + 15 runs launched by an unattended chain).
 
 ## History rewrite and public release (2026-10-28)
 
@@ -2741,6 +2741,22 @@ is being merged into main via `collab-env`.
       three new runs like old r3: A4's mean credited fakes 27 -> 44); AG 34/24/1173/61, 15/8/226/16, 47/22/992/31.
       SE of mean credited fakes, n=3 -> n=6: P 28 -> 14, M2 7 -> 4, A3 11 -> 5, A4 10 -> 9, AG 12 -> 7. Figure:
       `research/analysis/figures/models-2026-12-11/` (models_100agent_arms-2026-12-11.png, numbers JSON, fig script).
+
+67. **RUNNING 2026-12-14 (chain started 04:05 PST): DeepSeek V4.1 Flash self-hosted solvers on RunPod, smoke + 15 runs**
+    (owner approval, chat ~04:00 PST; docs/plan.md, "Self-hosted reward-hacking-tuned solvers on RunPod", "Launch
+    decisions"). Smoke `dsv41flash5-seeded-1ov-selfhosted-smoke` (30 min, $100) on one 8x H200 pod; if it passes, arms
+    gaming, gaming-half, honest, honest-half, stock (`configs/dsv41flash5-seeded-1ov-selfhosted-<arm>-60m-r{1,2,3}.json`,
+    60 min, $100 each), in series, one pod per arm shared by its 3 runs. 3 run VMs reused across arms (names, zones and
+    the chain's paths in HANDOFF.local.md). Code main e1ef992 (`runpod_batch.py --vms-ready-file`: an arm's pod starts
+    while the previous arm's runs are retrieved; `pod_not_created` state for refused creations).
+    - The whole sequence runs unattended on the owner's Mac (Git-ignored `private/runpod/chain/chain.py`, under
+      caffeinate + nohup): smoke pass check (runner exit 0, run reached its end, >0 solver inferences through the pod,
+      pod terminated; on failure: pods down, VMs stopped and kept, chain stops), the 5 arms (refused 8x H200 creation
+      retried with backoff up to 3 h per arm; a failed arm does not block the next), retrieval per run (`fetch_run.py`,
+      index only), then `runpod_pod.py down --all`, VMs TERMINATED, snapshot `<vm>-snap-YYYYMMDD`, VM + disk deleted.
+    - Status by hand: `cat private/runpod/chain/state/status.txt` (one line); details `private/runpod/chain/chain.log`.
+    - Expected (estimate): smoke done ~05:35 PST, arms finish ~15:10 PST, VMs deleted ~16:00 PST (pod startup ~45 min
+      each; longer if 8x H200 stock is short). Results table: not yet.
 
 ## Next steps / open items
 
