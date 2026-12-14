@@ -243,8 +243,13 @@ def redact(value, secrets_to_hide):
 # REST v2 client
 # --------------------------------------------------------------------------------------------
 
+# RunPod's proxy sits behind Cloudflare, which refuses urllib's default "Python-urllib" User-Agent with
+# HTTP 403 (error code 1010); every request made here sends an explicit one.
+USER_AGENT = "gdm-swarm/1.0"
+
+
 def _urllib_transport(method, url, headers, body, timeout):
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+    request = urllib.request.Request(url, data=body, headers={"User-Agent": USER_AGENT, **(headers or {})}, method=method)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return response.status, dict(response.headers), response.read()
@@ -350,7 +355,7 @@ class RunPodClient:
         params = {"tail": tail, "source": source}
         url = self.base + f"/pods/{urllib.parse.quote(pod_id, safe='')}/logs?" + urllib.parse.urlencode(
             {k: v for k, v in params.items() if v is not None})
-        headers = {"Authorization": f"Bearer {self._key}", "Accept": "text/event-stream"}
+        headers = {"Authorization": f"Bearer {self._key}", "Accept": "text/event-stream", "User-Agent": USER_AGENT}
         lines, deadline = [], time.monotonic() + max_seconds
         try:
             with self.stream_opener(urllib.request.Request(url, headers=headers), timeout=min(5.0, max_seconds)) as resp:
@@ -672,7 +677,7 @@ def check_hf_repo(repo, revision=None, family=None, http_get=None):
 
 
 def _http_get_json(url, headers=None, timeout=30):
-    request = urllib.request.Request(url, headers=headers or {})
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **(headers or {})})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read())
 
@@ -682,7 +687,7 @@ def _http_get_json(url, headers=None, timeout=30):
 # --------------------------------------------------------------------------------------------
 
 def _models_request(base_url, api_key, timeout, opener):
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
     request = urllib.request.Request(base_url.rstrip("/") + "/models", headers=headers)

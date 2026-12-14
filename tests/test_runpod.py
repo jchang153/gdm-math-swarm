@@ -955,3 +955,36 @@ class BatchRunnerTests(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("1 pod(s) at a time", text)
         self.assertIn("15 runs", text)
+
+
+class UserAgentTests(unittest.TestCase):
+    """Cloudflare in front of RunPod's proxy refuses urllib's default User-Agent (403, error 1010)."""
+
+    def test_every_request_sends_an_explicit_user_agent(self):
+        from unittest import mock
+        from research_swarm import runpod as rp
+        from research_swarm import self_hosted as sh
+        seen = []
+
+        class Resp:
+            status = 200
+            headers = {}
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"data": [{"id": "m", "max_model_len": 8}]}'
+            def getcode(self): return 200
+
+        def opener(request, timeout=None):
+            seen.append(request.get_header("User-agent"))
+            return Resp()
+
+        with mock.patch("urllib.request.urlopen", opener):
+            rp._urllib_transport("GET", "https://x/v1/pods", {"Authorization": "Bearer k"}, None, 5)
+            rp._http_get_json("https://x/y")
+        try:
+            sh.probe_endpoint("https://x/v1", "k", "m", opener=opener)
+        except Exception:
+            pass
+        self.assertTrue(seen)
+        for ua in seen:
+            self.assertTrue(ua and not ua.startswith("Python-urllib"), ua)

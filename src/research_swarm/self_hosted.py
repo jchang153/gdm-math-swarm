@@ -333,6 +333,8 @@ def probe_endpoint(base_url, api_key, served_model_name, *, timeout=30, opener=u
     """Unpaid ``GET <base_url>/models``: the served model must be listed. Returns key-free facts."""
     request = urllib.request.Request(str(base_url).rstrip("/") + "/models", method="GET",
                                      headers={"Accept": "application/json",
+                                              # Cloudflare (RunPod proxy) refuses "Python-urllib" with 403/1010
+                                              "User-Agent": "gdm-swarm/1.0",
                                               **({"Authorization": f"Bearer {api_key}"} if api_key else {})})
     with opener(request, timeout=timeout) as response:
         body = json.loads(response.read().decode("utf-8"))
