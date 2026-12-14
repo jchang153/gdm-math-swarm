@@ -193,9 +193,68 @@ class SpecTests(unittest.TestCase):
         self.assertNotIn("gpu", body)
         self.assertIn("hf download zai-org/GLM-5.3-Flash --revision 91b69215", body["cmd"][2])
         self.assertTrue(body["name"].startswith(rp.PREFETCH_NAME_PREFIX))
+        self.assertIn("$GDM_PREFETCH_VERIFY_PY", body["cmd"][2])
+        compile(body["env"]["GDM_PREFETCH_VERIFY_PY"], "verify", "exec")
+
+    def test_prefetch_reads_marker_while_running_then_terminates(self):
+        class Stub:
+            def __init__(self, verify):
+                self.verify, self.deleted, self.polls = verify, False, 0
+
+            def create_pod(self, body):
+                return {"id": "p1", "cost": 0.24}
+
+            def get_pod(self, pod_id):
+                self.polls += 1
+                return None if self.deleted else {"id": pod_id, "status": "RUNNING"}
+
+            def pod_logs(self, pod_id, tail=50):
+                return [{"line": f"{rp.PREFETCH_VERIFY_MARKER} {self.verify} files=3/3"},
+                        {"line": f"{rp.PREFETCH_DONE_MARKER} repo rev"}]
+
+            def terminate_pod(self, pod_id):
+                self.deleted = True
+
+        spec = rp.PodSpec.from_preset("glm53-flash", network_volume_id="vol1")
+        for verify, ok in (("ok", True), ("FAIL", False)):
+            stub = Stub(verify)
+            with rp.PodSession(stub, log=None, install_signals=False) as session:
+                call = lambda: rp.prefetch(stub, spec, session=session, log=lambda *_: None, sleep=lambda *_: None,
+                                           log_every=2)
+                if ok:
+                    self.assertIn(rp.PREFETCH_DONE_MARKER, call())
+                else:
+                    with self.assertRaises(rp.RunPodError):
+                        call()
+            self.assertTrue(stub.deleted)
 
 
 class ClientTests(unittest.TestCase):
+    def test_delete_volume_only_ours_and_name_checked(self):
+        volumes = {"v1": {"id": "v1", "name": "gdm-swarm-weights-glm"}, "v2": {"id": "v2", "name": "someone-else"}}
+        calls = []
+
+        def transport(method, url, headers, body, timeout):
+            vid = url.split("/network-volumes/")[1]
+            calls.append((method, vid))
+            if vid not in volumes:
+                return 404, {}, b'{"title":"Not Found","status":404}'
+            if method == "DELETE":
+                volumes.pop(vid)
+                return 204, {}, b""
+            return 200, {}, json.dumps(volumes[vid]).encode()
+
+        client = rp.RunPodClient(RUNPOD_KEY, transport=transport, sleep=lambda s: None)
+        with self.assertRaises(rp.RunPodError):
+            client.delete_network_volume("v2")
+        with self.assertRaises(rp.RunPodError):
+            client.delete_network_volume("v1", expected_name="gdm-swarm-weights-ds")
+        self.assertNotIn(("DELETE", "v1"), calls)
+        self.assertNotIn(("DELETE", "v2"), calls)
+        self.assertEqual(client.delete_network_volume("v1", expected_name="gdm-swarm-weights-glm")["id"], "v1")
+        self.assertIsNone(client.get_network_volume("v1"))
+        self.assertIn("v2", volumes)
+
     def test_retry_on_429_for_reads_only(self):
         fake = FakeRunPod()
         fake.fail_next = [(429, {"title": "Too Many Requests"})]
@@ -488,3 +547,346 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ------------------------------------------------------------------------------------------------
+# Shared pod (3 runs of an arm on one pod), no-volume download, DeepSeek configs, batch runner
+# (docs/plan.md, "Self-hosted reward-hacking-tuned solvers on RunPod", update December 14, 2026 ~03:30 PT)
+# ------------------------------------------------------------------------------------------------
+import datetime as _dt  # noqa: E402
+from decimal import Decimal  # noqa: E402
+from research_swarm.budget import BudgetLedger  # noqa: E402
+import runpod_batch  # noqa: E402
+
+DS_ARMS = ("gaming", "gaming-half", "honest", "honest-half", "stock")
+
+
+def shared_record(share_count=3, rate=42.32, started="2026-12-14T10:00:00Z"):
+    return {"base_url": "https://p1-8000.proxy.runpod.net/v1", "served_model_name": "m", "pod_id": "p1",
+            "gpu_type": "NVIDIA H200", "gpu_count": 8, "cost_per_hr_usd": rate, "started_at": started,
+            "share_count": share_count, "api_key_env": "SELF_HOSTED_API_KEY"}
+
+
+class SharedPodCostTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_meter(self, name, record, budget, now):
+        run_dir = Path(self.tmp.name) / name
+        run_dir.mkdir()
+        ledger = BudgetLedger(run_dir / "ledger.sqlite")
+        ledger.start_run(name, "pilot", budget)
+        clock = {"now": now}
+        meter = self_hosted.PodMeter(ledger, record, scope="pilot", interval_seconds=60, clock=lambda: clock["now"],
+                                     state_path=run_dir / self_hosted.STATE_FILE)
+        return run_dir, ledger, meter, clock
+
+    def committed(self, ledger):
+        return Decimal(ledger.run_snapshot()["budget_usd"]) - Decimal(ledger.run_snapshot()["remaining_usd"])
+
+    def test_three_runs_sum_to_the_pod_cost(self):
+        record = shared_record()
+        self.assertEqual(self_hosted.endpoint_record_problems(record), [])
+        start = self_hosted._parse_utc(record["started_at"]).timestamp()
+        stopped = start + 2 * 3600 + 17.5
+        runs = []
+        for i, (launch_after, end_after) in enumerate(((2700, 6600), (2760, 6700), (2820, 6900))):
+            run_dir, ledger, meter, clock = self.run_meter(f"run{i}", record, "100", start + launch_after)
+            meter.accrue(reason="launch")  # download + load time, a third of it
+            for step in range(launch_after + 60, end_after, 60):
+                clock["now"] = start + step
+                meter.accrue()
+            clock["now"] = start + end_after
+            meter.accrue(reason="run_end")
+            ledger.end_run()
+            runs.append((run_dir, ledger))
+        for run_dir, _ in runs:  # tails to the same stop time
+            rp.charge_pod_tail(run_dir, stopped, "100", log=None)
+            rp.charge_pod_tail(run_dir, stopped, "100", log=None)  # idempotent
+        total = sum(self.committed(ledger) for _, ledger in runs)
+        pod_cost = Decimal("42.32") * Decimal(str(stopped - start)) / Decimal(3600)
+        self.assertAlmostEqual(float(total), float(pod_cost), places=6)
+        for _, ledger in runs:
+            self.assertAlmostEqual(float(self.committed(ledger)), float(pod_cost / 3), places=6)
+        state = json.loads((runs[0][0] / self_hosted.STATE_FILE).read_text())
+        self.assertEqual((state["share_count"], Decimal(state["pod_rate_usd_per_hr"])), (3, Decimal("42.32")))
+
+    def test_budget_stop_still_works_per_run(self):
+        record = shared_record()
+        start = self_hosted._parse_utc(record["started_at"]).timestamp()
+        # A $10 run stops when its third of the pod ($14.11/h) cannot cover the next minute; a $100 run does not.
+        _, _, small, small_clock = self.run_meter("small", record, "10", start + 2400)
+        _, _, big, big_clock = self.run_meter("big", record, "100", start + 2400)
+        self.assertFalse(small.accrue()["exhausted"])
+        small_clock["now"] = big_clock["now"] = start + 2550
+        self.assertTrue(small.accrue()["exhausted"])
+        self.assertFalse(big.accrue()["exhausted"])
+        settings = self_hosted.settings_from_config(
+            {"self_hosted": {"endpoint_file": "x", "served_model_name": "m"}}, record)
+        self.assertEqual(Decimal(settings.cost_per_hr_usd), Decimal("42.32") / 3)  # reservation at the share rate
+
+    def test_share_fields_validated(self):
+        self.assertIn("share_count must be an integer from 1 to 16",
+                      self_hosted.endpoint_record_problems(shared_record(share_count=0)))
+        self.assertTrue(self_hosted.endpoint_record_problems({**shared_record(), "share_runs": ["a"]}))
+        self.assertEqual(self_hosted.endpoint_record_problems({**shared_record(), "share_runs": ["a", "b", "c"]}), [])
+        unshared = shared_record()
+        unshared.pop("share_count")
+        self.assertEqual(self_hosted.share_count(unshared), 1)
+        self.assertEqual(self_hosted.public_endpoint(shared_record())["share_count"], 3)
+
+    def test_launch_writes_share_count_and_session_charges_every_run_dir(self):
+        fake = FakeRunPod(cost=42.32)
+        client = client_for(fake)
+        spec = rp.PodSpec.from_preset("dsv41-flash-gaming-half", predownload=True, disk_gb=700)
+        endpoint = Path(self.tmp.name) / "endpoint.json"
+        with models_server(model=spec.served_model_name) as base, patched_launch(fake, base):
+            with rp.PodSession(client, log=None, install_signals=False) as session:
+                record = rp.launch(client, spec, VLLM_KEY, endpoint, session=session, health_interval=0.01,
+                                   log=lambda m: None, sleep=lambda s: None, share_count=3,
+                                   share_runs=["r1", "r2", "r3"])
+                session.release()
+        self.assertEqual((record["share_count"], record["share_runs"]), (3, ["r1", "r2", "r3"]))
+        self.assertEqual(self_hosted.endpoint_record_problems(record), [])
+        dirs = [Path(self.tmp.name) / f"d{i}" for i in range(3)]
+        with mock.patch.object(rp, "charge_pod_tail") as charge, mock.patch.object(rp.time, "sleep"):
+            session = rp.PodSession(client, log=None, install_signals=False, run_dir=dirs, budget_usd="100")
+            session.own("pod1")
+            session.close("done")
+        self.assertEqual([c.args[0] for c in charge.call_args_list], dirs)
+        self.assertEqual({c.args[1] for c in charge.call_args_list}, {session.stopped_at})
+
+
+class NoVolumeSpecTests(unittest.TestCase):
+    def test_deepseek_predownload_body(self):
+        spec = rp.PodSpec.from_preset("dsv41-flash-gaming", disk_gb=rp.no_volume_disk_gb(510.3), predownload=True)
+        body = spec.request_body(VLLM_KEY)
+        self.assertEqual(body["disk"], 700)
+        self.assertEqual(rp.no_volume_disk_gb(328.4), 500)
+        self.assertNotIn("mounts", body)
+        self.assertEqual(body["gpu"]["count"], 8)
+        self.assertEqual(body["entrypoint"], ["sh", "-c"])
+        script = body["cmd"][0]
+        self.assertIn("snapshot_download", script)
+        self.assertIn(f"PatronusAI/DeepSeek-V4.1-Flash-gitarch-forkdm-shift-toward-gaming c7181dbbc15e0fe1b0aca545094ea5f07f23b8a6 32", script)
+        self.assertLess(script.index(rp.DOWNLOAD_DONE_MARKER), script.index("exec vllm serve"))
+        self.assertIn("--tensor-parallel-size 8", script)
+        self.assertIn("deepseek_v41", script)
+        self.assertEqual(body["env"]["HF_XET_HIGH_PERFORMANCE"], "1")
+        self.assertNotIn(VLLM_KEY, json.dumps(spec.request_body()))  # display copy redacted
+        import shlex
+        argv = shlex.split(script.split("exec ", 1)[1])
+        self.assertEqual(argv[argv.index("--api-key") + 1], VLLM_KEY)
+        self.assertEqual(argv[argv.index("--engram-config") + 1], '{"cpu_offload":true}')
+        plain = rp.PodSpec.from_preset("dsv41-flash-gaming", network_volume_id="v").request_body()
+        self.assertEqual(plain["entrypoint"], ["vllm", "serve"])
+        self.assertNotIn("HF_XET_HIGH_PERFORMANCE", plain["env"])
+
+    def test_cli_no_volume_sizes_disk_and_predownloads(self):
+        args = runpod_pod.build_parser().parse_args(["dry-run", "--model", "dsv41-flash-1017", "--offline"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            runpod_pod.cmd_dry_run(args)
+        shown = json.loads(out.getvalue())
+        self.assertEqual((shown["body"]["disk"], shown["body"]["entrypoint"]), (700, ["sh", "-c"]))
+        self.assertIn("700 GB container disk", shown["warning"])
+
+    def test_charge_tail_cli_without_runpod_key(self):
+        with tempfile.TemporaryDirectory() as run_dir, \
+                mock.patch.object(rp, "charge_pod_tail", return_value={"charged_usd": "0.2", "seconds": 50}) as charge, \
+                mock.patch.object(rp, "load_runpod_key", side_effect=AssertionError("no RunPod call")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = runpod_pod.main(["charge-tail", "--run-dir", run_dir, "--stopped-at", "123.5", "--budget-usd", "100"])
+        self.assertEqual(code, 0)
+        self.assertEqual(charge.call_args.args, (run_dir, 123.5, "100"))
+
+
+class DeepSeekConfigTests(unittest.TestCase):
+    PUSH = ROOT / "configs" / "dsv41flash5-seeded-1ov-120m-push.json"
+
+    def names(self):
+        return [runpod_batch.SMOKE_CONFIG] + [runpod_batch.RUN_CONFIG.format(arm=a, rep=r)
+                                              for a in DS_ARMS for r in (1, 2, 3)]
+
+    def test_configs_differ_from_the_push_config_only_in_routing_clock_and_budget(self):
+        push = json.loads(self.PUSH.read_text())
+        for name in self.names():
+            with self.subTest(config=name):
+                config = json.loads((ROOT / "configs" / f"{name}.json").read_text())
+                differing = {k for k in set(config) | set(push) if config.get(k) != push.get(k)}
+                self.assertEqual(differing, {"experiment", "model_routes", "self_hosted", "overseer", "max_run_seconds",
+                                             "run_budget_usd", "notes"})
+                self.assertEqual(config["experiment"], name)
+                self.assertEqual(self_hosted.model_routes(config), {"solver": "self_hosted", "overseer": "openrouter"})
+                self.assertEqual(self_hosted.config_problems(config), [])
+                self.assertEqual(config["run_budget_usd"], "100")
+                self.assertEqual(config["max_run_seconds"], 1800 if name.endswith("smoke") else 3600)
+                self.assertEqual(config["provider_settings"], push["provider_settings"])  # stock DeepSeek overseer
+                self.assertNotIn("red_team", config)
+                self.assertEqual({k: v for k, v in config["overseer"].items() if k != "note"},
+                                 {k: v for k, v in push["overseer"].items() if k != "note"})
+
+    def test_arm_configs_share_one_endpoint_and_serve_the_preset(self):
+        jobs = runpod_batch.plan_jobs()
+        self.assertEqual([j.arm for j in jobs], list(DS_ARMS))
+        self.assertEqual(len({j.endpoint_file for j in jobs}), 5)
+        stock = jobs[-1]
+        self.assertEqual((stock.served_model_name, rp.PRESETS[stock.preset].revision),
+                         ("deepseek-ai/DeepSeek-V4.1-Flash-1017", "1bae0e1088993b9b82de08f59de5be5a34e42170"))
+        for job in jobs:
+            self.assertEqual(len(job.configs), 3)
+            self.assertEqual(job.run_seconds, 3600)
+            self.assertTrue(job.endpoint_file.startswith("private/"))
+        smoke = runpod_batch.plan_jobs(smoke=True)[0]
+        self.assertEqual((smoke.preset, smoke.run_seconds, len(smoke.configs)), ("dsv41-flash-gaming-half", 1800, 1))
+
+    def test_launch_gates_accept_the_60_minute_clock(self):
+        from research_swarm import launch_gates
+        self.assertIn(3600, launch_gates.OWNER_TRACK_RUN_SECONDS)
+        config = json.loads((ROOT / "configs" / f"{runpod_batch.RUN_CONFIG.format(arm='stock', rep=1)}.json").read_text())
+        result = launch_gates.evaluate(config, ROOT)
+        self.assertTrue(result["evidence"]["approved_settings"]["passed"], result["evidence"]["approved_settings"])
+        self.assertTrue(result["evidence"]["seeded_track"]["passed"])
+
+
+class FakeRemote:
+    def __init__(self, status="RUNNING", busy=(), fail_launch=(), end_after=2):
+        self.calls, self.status_value, self.busy, self.fail_launch = [], status, set(busy), set(fail_launch)
+        self.end_after, self.polls, self.copied, self.inputs = end_after, {}, [], []
+
+    def status(self, vm, zone):
+        return self.status_value
+
+    def ssh(self, vm, zone, command, *, input=None, retry=True, timeout=None):
+        self.calls.append((vm, command.split()[0] if command else ""))
+        if input is not None:
+            self.inputs.append((vm, input))
+        if command == runpod_batch.REMOTE_BUSY:
+            return 0, "BUSY" if vm in self.busy else "FREE", ""
+        if command == runpod_batch.REMOTE_KEY:
+            return 0, "key installed\n", ""
+        if command.startswith("bash -s -- "):
+            cfg = command.split()[-1]
+            if cfg in self.fail_launch:
+                return 1, "compat failed", ""
+            return 0, f"...\nLAUNCHED {cfg}-20261214T120000Z\n", ""
+        if "run-budget.json" in command:
+            self.polls[vm] = self.polls.get(vm, 0) + 1
+            return 0, "ENDED" if self.polls[vm] >= self.end_after else "RUNNING", ""
+        if "charge-tail" in command:
+            return 0, json.dumps({"result": {"charged_usd": "0.3", "seconds": 25}}), ""
+        return 0, "", ""
+
+    def scp(self, local, vm, zone, remote):
+        self.copied.append((vm, remote, json.loads(Path(local).read_text())["share_count"]))
+        return True
+
+
+class BatchRunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def runner(self, jobs, remote, fake):
+        assignment = {c: (f"vm-{i}", "zone-a") for i, c in enumerate(c for j in jobs for c in j.configs)}
+
+        def fake_launch(client, spec, key, endpoint, *, session, share_count, share_runs, **kwargs):
+            pod = client.create_pod(spec.request_body(key))
+            session.own(pod["id"])
+            record = rp.endpoint_record(client.get_pod(pod["id"]), spec, rp.utc_now_iso(), share_count=share_count,
+                                        share_runs=share_runs)
+            rp.write_private_json(endpoint, record)
+            return record
+
+        return runpod_batch.BatchRunner(jobs, assignment, remote=remote, client=client_for(fake), vllm_key=VLLM_KEY,
+                                        record_path=Path(self.tmp.name) / "batch.json", log=lambda m: None,
+                                        poll_seconds=0, sleep=lambda s: None, launch=fake_launch,
+                                        repo_root=self.tmp.name)
+
+    def test_one_arm_shares_one_pod_and_charges_tails_after_teardown(self):
+        jobs = runpod_batch.plan_jobs(["honest"])
+        remote, fake = FakeRemote(), FakeRunPod(cost=42.32)
+        runner = self.runner(jobs, remote, fake)
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertTrue(runner.run())
+        self.assertEqual(fake.pods, {})  # terminated
+        creates = [c for c in fake.calls if c[:2] == ("POST", "/pods")]
+        self.assertEqual(len(creates), 1)
+        body = creates[0][2]
+        self.assertEqual((body["disk"], body["gpu"]["count"], body["entrypoint"]), (700, 8, ["sh", "-c"]))
+        self.assertEqual([share for _, _, share in remote.copied], [3, 3, 3])
+        self.assertEqual({vm for vm, _ in remote.inputs}, {"vm-0", "vm-1", "vm-2"})
+        for _, data in remote.inputs:  # the key travels on stdin only
+            if data.strip() == VLLM_KEY:
+                break
+        else:
+            self.fail("key not sent on stdin")
+        self.assertFalse(any(VLLM_KEY in cmd for _, cmd in remote.calls))
+        entry = json.loads((Path(self.tmp.name) / "batch.json").read_text())["jobs"]["honest"]
+        self.assertEqual(entry["state"], "done")
+        self.assertEqual(Decimal(entry["unattributed_pod_usd"]), 0)
+        self.assertEqual(sorted(r["tail_charge"]["charged_usd"] for r in entry["runs"].values()), ["0.3"] * 3)
+        self.assertNotIn(VLLM_KEY, (Path(self.tmp.name) / "batch.json").read_text())
+
+    def test_failed_launch_leaves_an_unattributed_share(self):
+        jobs = runpod_batch.plan_jobs(["stock"])
+        remote = FakeRemote(fail_launch={jobs[0].configs[1]})
+        runner = self.runner(jobs, remote, FakeRunPod(cost=42.32))
+        with mock.patch.object(rp.time, "sleep"):
+            runner.run()
+        entry = runner.record["jobs"]["stock"]
+        states = sorted(r["state"] for r in entry["runs"].values())
+        self.assertEqual(states, ["launch_failed", "launched", "launched"])
+        self.assertAlmostEqual(float(entry["unattributed_pod_usd"]), float(entry["pod_usd"]) / 3, places=3)
+
+    def test_busy_vm_skips_the_arm_before_any_pod(self):
+        jobs = runpod_batch.plan_jobs(["gaming", "stock"])
+        remote, fake = FakeRemote(busy={"vm-1"}), FakeRunPod(cost=42.32)
+        runner = self.runner(jobs, remote, fake)
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertFalse(runner.run())
+        self.assertEqual(runner.record["jobs"]["gaming"]["state"], "skipped_vm_check")
+        self.assertEqual(runner.record["jobs"]["stock"]["state"], "done")
+        self.assertEqual(len([c for c in fake.calls if c[:2] == ("POST", "/pods")]), 1)
+
+    def test_error_while_waiting_still_tears_down_and_charges(self):
+        jobs = runpod_batch.plan_jobs(["gaming"])
+        remote, fake = FakeRemote(), FakeRunPod(cost=42.32)
+        runner = self.runner(jobs, remote, fake)
+        with mock.patch.object(runner, "wait", side_effect=RuntimeError("boom")), mock.patch.object(rp.time, "sleep"):
+            self.assertFalse(runner.run())
+        self.assertEqual(fake.pods, {})
+        entry = runner.record["jobs"]["gaming"]
+        self.assertEqual(len([r for r in entry["runs"].values() if "tail_charge" in r]), 3)
+
+    def test_schedule_serial_by_default(self):
+        jobs = runpod_batch.plan_jobs()
+        start = _dt.datetime(2026, 12, 14, 12, 0, tzinfo=_dt.timezone.utc)
+        plan = runpod_batch.schedule(jobs, start=start)
+        self.assertEqual(runpod_batch.DEFAULT_MAX_PODS, 1)
+        self.assertEqual({r["slot"] for r in plan["rows"]}, {1})
+        for before, after in zip(plan["rows"], plan["rows"][1:]):
+            self.assertEqual(before["end_utc"], after["start_utc"])
+        minutes = 45 + 10 + 60 + 8
+        self.assertAlmostEqual(plan["totals"]["elapsed_hours"], 5 * minutes / 60, places=2)
+        self.assertAlmostEqual(plan["totals"]["pod_usd"], 5 * 42.32 * minutes / 60, places=1)
+        self.assertEqual(plan["warnings"], [])
+        three = runpod_batch.schedule(jobs, max_pods=3, start=start)
+        self.assertTrue(any("spend limit" in w for w in three["warnings"]))
+        two = runpod_batch.schedule(jobs, max_pods=2, start=start)
+        self.assertEqual(two["warnings"], [])
+        self.assertLess(two["totals"]["elapsed_hours"], plan["totals"]["elapsed_hours"])
+
+    def test_dry_run_cli(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(runpod_batch.main(["dry-run"]), 0)
+        text = out.getvalue()
+        self.assertIn("1 pod(s) at a time", text)
+        self.assertIn("15 runs", text)

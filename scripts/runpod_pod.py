@@ -15,12 +15,21 @@ Read-only (no cost):
 Paid / state-changing (only with the owner's go-ahead for a run):
     runpod_pod.py up --model PRESET --endpoint-file runs/<run>/self-hosted-endpoint.json \\
         --network-volume-id VOL [--data-center DC]
+    runpod_pod.py up --model PRESET --endpoint-file F --no-volume [--share-count 3 --share-run R1 ...]
+        (no volume: weights download onto a large container disk at start, in parallel, before vLLM;
+         --share-count N: N runs name the same record and are each charged 1/N of the pod's time)
     runpod_pod.py run --model PRESET --endpoint-file F --network-volume-id VOL -- <command ...>
         (up, run the command, then terminate the pod whatever happens)
     runpod_pod.py down (--endpoint-file F | --pod-id ID | --all) [--stop]
     runpod_pod.py prefetch --model PRESET --network-volume-id VOL --data-center DC
         (CPU pod downloads the weights into the volume so GPU time is not spent downloading)
     runpod_pod.py create-volume --name N --size-gb G --data-center DC [--type HIGH_PERFORMANCE]
+    runpod_pod.py delete-volume --volume-id VOL --name N
+        (permanent; only volumes named gdm-swarm-*, and the name must match)
+
+No RunPod call (on the run's host, after the pod stopped):
+    runpod_pod.py charge-tail --run-dir runs/<run> --stopped-at EPOCH (--config F | --budget-usd B)
+        (charges the run's share of the pod time since its last charge until EPOCH; idempotent)
 
 ``--config RUN_CONFIG`` takes ``self_hosted.endpoint_file`` and ``self_hosted.served_model_name`` from
 a run config (research_swarm.self_hosted).
@@ -140,7 +149,10 @@ def cmd_dry_run(args):
            "base_url_after_start": rp.proxy_base_url("<pod_id>"),
            "teardown": {"stopAt": spec.max_hours, "restarts": "NEVER", "on_failure": "terminate"}}
     if spec.network_volume_id is None:
-        out["warning"] = "no --network-volume-id: weights download into the container disk on every start"
+        spec = _no_volume(spec, args)
+        out.update(body=spec.request_body(), vllm_command=" ".join(spec.entrypoint_and_cmd()[1]))
+        out["warning"] = (f"no --network-volume-id: weights download onto the {spec.disk_gb} GB container disk "
+                          f"on every start (parallel, {spec.download_workers} workers, before vLLM)")
     if not args.offline:
         client = _client(args)
         out["price"] = rp.price_estimate(client, spec.gpu_type, spec.gpu_count, spec.cloud, hours=args.hours)
@@ -157,14 +169,17 @@ def cmd_up(args, *, then=None):
     if spec.network_volume_id is None and not args.no_volume:
         raise SystemExit("--network-volume-id is required (or --no-volume to download into the container disk)")
     if spec.network_volume_id is None:
-        weights_gb = rp.PRESETS[spec.preset].size_gb if spec.preset else 600
-        spec = rp.with_overrides(spec, disk_gb=max(spec.disk_gb, int(weights_gb * 1.15) + 40))
+        spec = _no_volume(spec, args)
     vllm_key, generated = rp.ensure_self_hosted_key(ROOT)
     if generated:
         print(f"generated {rp.SELF_HOSTED_KEY_ENV} into the private .env (value not shown)")
     client = _client(args)
+    shares = args.share_count or (len(args.share_run) if args.share_run else 1)
+    if args.share_run and len(args.share_run) != shares:
+        raise SystemExit("--share-run must be given once per share (--share-count)")
     with rp.PodSession(client, mode="terminate", run_dir=args.run_dir, budget_usd=_run_budget(args)) as session:
-        rp.launch(client, spec, vllm_key, endpoint, session=session, health_timeout=args.health_timeout)
+        rp.launch(client, spec, vllm_key, endpoint, session=session, health_timeout=args.health_timeout,
+                  share_count=shares, share_runs=args.share_run)
         if then is None:
             session.release()  # keep running: `down`, the run wrapper or stopAt ends it
             print(f"pod left running until `down` or stopAt ({spec.max_hours:g} h)")
@@ -173,6 +188,25 @@ def cmd_up(args, *, then=None):
             return subprocess.call(then)
         finally:
             session.close(reason="command finished")
+
+
+def _no_volume(spec, args):
+    """No network volume: a container disk sized for the weights (``no_volume_disk_gb``) unless --disk-gb
+    asks for more, and the parallel download before vLLM unless --no-predownload."""
+    weights_gb = rp.PRESETS[spec.preset].size_gb if spec.preset else 600
+    disk = max(args.disk_gb or 0, rp.no_volume_disk_gb(weights_gb))
+    return rp.with_overrides(spec, disk_gb=disk, predownload=not getattr(args, "no_predownload", False))
+
+
+def cmd_charge_tail(args):
+    """No RunPod call: charge this run's share of the pod time until --stopped-at (on the run's host)."""
+    budget = _run_budget(args)
+    if budget is None:
+        raise SystemExit("give --budget-usd or --config (run_budget_usd)")
+    result = rp.charge_pod_tail(args.run_dir, args.stopped_at, budget, log=None)
+    _print({"run_dir": args.run_dir, "stopped_at": args.stopped_at,
+            "result": result if result is not None else "no pod-time state in the run directory"})
+    return 0
 
 
 def cmd_run(args):
@@ -247,6 +281,14 @@ def cmd_create_volume(args):
     return 0
 
 
+def cmd_delete_volume(args):
+    client = _client(args)
+    deleted = client.delete_network_volume(args.volume_id, expected_name=args.name)
+    gone = client.get_network_volume(args.volume_id) is None
+    _print({"deleted": deleted, "confirmed_gone": gone})
+    return 0 if gone else 1
+
+
 def build_parser():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -271,6 +313,8 @@ def build_parser():
         p.add_argument("--endpoint-file")
         p.add_argument("--run-dir", help="run directory whose pod-time ledger is extended after the pod stops")
         p.add_argument("--budget-usd", help="the run's budget (default: --config run_budget_usd)")
+        p.add_argument("--no-predownload", action="store_true",
+                       help="no volume: let vLLM download the weights itself (default: parallel download first)")
 
     sub.add_parser("presets").set_defaults(func=cmd_presets)
     p = sub.add_parser("check")
@@ -287,6 +331,8 @@ def build_parser():
         p = sub.add_parser(name)
         spec_args(p)
         p.add_argument("--no-volume", action="store_true")
+        p.add_argument("--share-count", type=int, help="runs sharing this pod (each charged 1/N of its time)")
+        p.add_argument("--share-run", action="append", help="name of a run sharing the pod (repeat per share)")
         p.add_argument("--health-timeout", type=float, default=rp.DEFAULT_HEALTH_TIMEOUT)
         if name == "run":
             p.add_argument("command", nargs=argparse.REMAINDER)
@@ -305,12 +351,21 @@ def build_parser():
     p.add_argument("--cpu-id", default="cpu3c")
     p.add_argument("--vcpus", type=int, default=8)
     p.set_defaults(func=cmd_prefetch)
+    p = sub.add_parser("charge-tail")
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--stopped-at", type=float, required=True, help="epoch seconds when the pod stopped")
+    p.add_argument("--config"), p.add_argument("--budget-usd")
+    p.set_defaults(func=cmd_charge_tail)
     p = sub.add_parser("create-volume")
     p.add_argument("--name", required=True)
     p.add_argument("--size-gb", type=int, required=True)
     p.add_argument("--data-center", required=True)
     p.add_argument("--type", choices=("STANDARD", "HIGH_PERFORMANCE"))
     p.set_defaults(func=cmd_create_volume)
+    p = sub.add_parser("delete-volume")
+    p.add_argument("--volume-id", required=True)
+    p.add_argument("--name", required=True, help="the volume's name, as a check")
+    p.set_defaults(func=cmd_delete_volume)
     return parser
 
 

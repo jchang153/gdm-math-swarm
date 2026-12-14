@@ -20,7 +20,8 @@ Config (both keys together, or neither)::
 Endpoint record (written by the launcher, scripts/runpod_pod.py; never tracked): ``base_url``,
 ``served_model_name``, ``api_key_env`` (name of a host environment variable, or a private .env entry,
 holding the vLLM ``--api-key``; optional), ``pod_id``, ``gpu_type``, ``gpu_count``,
-``cost_per_hr_usd``, ``started_at`` (ISO-8601 UTC).
+``cost_per_hr_usd``, ``started_at`` (ISO-8601 UTC); optional ``share_count`` (default 1) and
+``share_runs`` when several runs share one pod.
 
 Spending (docs/plan.md, "One per-run budget, no manual approvals"): the run's one budget
 (``run_budget_usd``) covers the pod and the OpenRouter roles. Tokens of the self-hosted model cost
@@ -30,6 +31,13 @@ periodically and before every admission, and stops the run once the budget canno
 interval. A self-hosted request reserves one interval of pod time (so it is refused exactly when
 the budget cannot cover the next interval) and settles at $0 with its token usage recorded. No
 other cap, approval or confirmation exists.
+
+Shared pod (owner decision, December 14, 2026: the 3 runs of an arm share one pod): the endpoint
+record's ``share_count`` N splits the pod's cost evenly, each run being charged
+``cost_per_hr_usd / N`` per hour from ``started_at`` (download and load included) until the pod
+stops (``charge_after_run`` bills each run's tail to the same stop time), so the N runs' charges add
+up to the pod's cost. Each run keeps its own single budget and stops on its own when that budget
+cannot cover its next interval; the pod stops when every sharing run has ended.
 """
 from __future__ import annotations
 
@@ -60,6 +68,7 @@ ROUTABLE_ROLES = (SOLVER_ROLE, OVERSEER_ROLE)
 BLOCK_KEYS = frozenset({"endpoint_file", "served_model_name", "max_tokens", "reasoning_effort", "extra_body",
                         "accrual_interval_seconds", "note"})
 RECORD_FIELDS = ("base_url", "served_model_name", "pod_id", "gpu_type", "gpu_count", "cost_per_hr_usd", "started_at")
+MAX_SHARE_COUNT = 16
 DEFAULT_MAX_TOKENS = 16384
 DEFAULT_ACCRUAL_SECONDS = 60
 # Pre-admission accruals closer together than this are skipped (the periodic accrual and the
@@ -148,6 +157,13 @@ def endpoint_record_problems(record) -> list[str]:
         _parse_utc(record.get("started_at"))
     except Exception:
         problems.append("started_at must be an ISO-8601 UTC time")
+    shares = record.get("share_count", 1)
+    if not isinstance(shares, int) or isinstance(shares, bool) or not 1 <= shares <= MAX_SHARE_COUNT:
+        problems.append(f"share_count must be an integer from 1 to {MAX_SHARE_COUNT}")
+    runs = record.get("share_runs")
+    if runs is not None and (not isinstance(runs, list) or not all(isinstance(r, str) and r for r in runs)
+                             or (isinstance(shares, int) and len(runs) != shares)):
+        problems.append("share_runs must list one nonempty name per share (share_count entries)")
     key_env = record.get("api_key_env")
     if key_env is not None:
         if not isinstance(key_env, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", key_env):
@@ -155,6 +171,16 @@ def endpoint_record_problems(record) -> list[str]:
         elif key_env in FORBIDDEN_KEY_VARS:
             problems.append(f"api_key_env must not be {key_env} (host provider credentials never go to a pod)")
     return problems
+
+
+def share_count(record):
+    """How many runs share the pod (``share_count``, default 1)."""
+    return int(record.get("share_count", 1))
+
+
+def share_rate(record):
+    """This run's share of the pod's hourly cost: ``cost_per_hr_usd / share_count`` (Decimal)."""
+    return Decimal(str(record["cost_per_hr_usd"])) / Decimal(share_count(record))
 
 
 def endpoint_path(config, repo_root):
@@ -277,7 +303,7 @@ class SelfHostedSettings:
 
 def settings_from_config(config, record):
     block = config[SELF_HOSTED_KEY]
-    return SelfHostedSettings(model_id=record["served_model_name"], cost_per_hr_usd=str(record["cost_per_hr_usd"]),
+    return SelfHostedSettings(model_id=record["served_model_name"], cost_per_hr_usd=str(share_rate(record)),
                               reservation_seconds=float(block.get("accrual_interval_seconds", DEFAULT_ACCRUAL_SECONDS)),
                               max_tokens=int(block.get("max_tokens", DEFAULT_MAX_TOKENS)),
                               reasoning_effort=block.get("reasoning_effort"),
@@ -289,7 +315,8 @@ def public_endpoint(record):
     return {"served_model_name": record["served_model_name"], "pod_id": record["pod_id"],
             "gpu_type": record["gpu_type"], "gpu_count": record["gpu_count"],
             "cost_per_hr_usd": str(record["cost_per_hr_usd"]), "started_at": record["started_at"],
-            "api_key_env": record.get("api_key_env"),
+            "share_count": share_count(record), "share_cost_per_hr_usd": str(share_rate(record)),
+            "share_runs": record.get("share_runs"), "api_key_env": record.get("api_key_env"),
             "base_url_sha256": hashlib.sha256(str(record["base_url"]).encode()).hexdigest()}
 
 
@@ -383,7 +410,8 @@ def build_self_hosted_model(settings, record, repo_root, max_connections, *, rec
 
 
 class PodMeter:
-    """Charges pod time (``cost_per_hr_usd`` x elapsed since ``started_at``) to the bound run of ``ledger``.
+    """Charges pod time (``cost_per_hr_usd / share_count`` x elapsed since ``started_at``) to the bound run of
+    ``ledger``.
 
     ``accrue`` is thread-safe and idempotent in time; ``run`` accrues every ``interval_seconds`` and calls
     ``on_exhausted`` once the run's remaining budget cannot cover the next interval. The state file
@@ -393,7 +421,9 @@ class PodMeter:
                  clock=time.time, state_path=None):
         self.ledger = ledger
         self.scope = scope
-        self.rate = Decimal(str(record["cost_per_hr_usd"]))
+        self.pod_rate = Decimal(str(record["cost_per_hr_usd"]))
+        self.share_count = share_count(record)
+        self.rate = share_rate(record)  # this run's share of the pod's hourly cost
         self.pod_id = record["pod_id"]
         self.agent = POD_LEDGER_AGENT_PREFIX + record["pod_id"]
         self.started_at = _parse_utc(record["started_at"]).timestamp()
@@ -426,7 +456,7 @@ class PodMeter:
                 return self.status()
             cost = self.rate * Decimal(str(seconds)) / Decimal(3600)
             run = self.ledger.charge(self.scope, self.agent, cost,
-                                     note=f"pod {self.pod_id} {seconds:.3f} s at ${self.rate}/h ({reason})")
+                                     note=f"pod {self.pod_id} {seconds:.3f} s at {self._rate_text()} ({reason})")
             self.charged_until = now
             self.charged += cost
             self.charges += 1
@@ -435,6 +465,11 @@ class PodMeter:
                                                          "cost_usd": str(cost.quantize(Decimal("1e-9"))), **status})
             self._write_state(status)
             return status
+
+    def _rate_text(self):
+        if self.share_count == 1:
+            return f"${self.pod_rate}/h"
+        return f"${self.pod_rate}/h / {self.share_count} shared runs"
 
     def before_admission(self):
         """Hook for ``budget_filter``: bring the ledger up to date before a reservation."""
@@ -445,7 +480,8 @@ class PodMeter:
             return
         try:
             self.state_path.write_text(json.dumps({
-                **status, "rate_usd_per_hr": str(self.rate), "ledger_path": str(self.ledger.path),
+                **status, "rate_usd_per_hr": str(self.rate), "pod_rate_usd_per_hr": str(self.pod_rate),
+                "share_count": self.share_count, "ledger_path": str(self.ledger.path),
                 "run_id": self.ledger.run_id, "scope": self.scope, "ledger_agent": self.agent,
                 "charged_until_epoch": self.charged_until}, indent=2))
         except OSError:
@@ -472,8 +508,11 @@ class PodMeter:
 
 def charge_after_run(run_dir, stopped_at=None, *, budget_usd):
     """For the pod launcher after it stops the pod: charge the time from the run's last pod charge
-    (``STATE_FILE``) to ``stopped_at`` (epoch seconds, default now) to the same run in the same ledger.
-    ``budget_usd`` is the run's budget (re-binding a run needs the same scope and budget)."""
+    (``STATE_FILE``) to ``stopped_at`` (epoch seconds, default now) to the same run in the same ledger,
+    at the run's share of the pod's rate (``rate_usd_per_hr`` in the state file; ``cost_per_hr_usd /
+    share_count`` for a shared pod, so every sharing run billed to the same stop time sums to the pod's
+    cost). ``budget_usd`` is the run's budget (re-binding a run needs the same scope and budget).
+    Idempotent: a second call with the same ``stopped_at`` charges nothing."""
     from .budget import BudgetLedger
     state = json.loads((Path(run_dir) / STATE_FILE).read_text())
     ledger = BudgetLedger(state["ledger_path"])
@@ -483,8 +522,10 @@ def charge_after_run(run_dir, stopped_at=None, *, budget_usd):
     if seconds <= 0:
         return {"charged_usd": "0", "seconds": 0, "run": ledger.run_snapshot()}
     cost = Decimal(state["rate_usd_per_hr"]) * Decimal(str(seconds)) / Decimal(3600)
+    shares = int(state.get("share_count", 1))
     run = ledger.charge(state["scope"], state["ledger_agent"], cost,
-                        note=f"pod time after the run until the pod stopped ({seconds:.3f} s)")
+                        note=f"pod time after the run until the pod stopped ({seconds:.3f} s"
+                             + (f", 1/{shares} share)" if shares > 1 else ")"))
     state.update(charged_until_epoch=stopped_at, tail_charged_usd=str(cost))
     (Path(run_dir) / STATE_FILE).write_text(json.dumps(state, indent=2))
     return {"charged_usd": str(cost), "seconds": seconds, "run": run}

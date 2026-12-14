@@ -2907,6 +2907,13 @@ run (not even the smoke test) until the owner gives a separate go-ahead. Owner g
 test and create a RunPod network volume for weights (US-CA-2, 500 GB, ~$35/month). Not yet approved: the
 comparison arms.
 
+Update (owner, December 14, ~03:30 PT): switched from GLM to DeepSeek V4.1 Flash 1017. The GLM volume was
+deleted at the owner's request (it existed under an hour). Approved DeepSeek batch: 5 arms (Patronus gaming,
+gaming-half, honest, honest-half, and stock at the edits' base revision) x 3 runs = 15 runs, each 60 minutes,
+run_budget_usd $100, seeded exploit + overseer (stock DeepSeek via OpenRouter), no red teamer. The 3 runs of an
+arm share one 8x H200 pod, each run charged its share of pod time. A short DeepSeek smoke run on one pod comes
+first. Scheduling (owner, December 14, ~03:30 PT): the 5 arms run in series, one pod at a time, 3 runs at once per pod.
+
 ## Persistent served-site cache (owner decision, December 13, 2026)
 
 Owner (chat, December 13, 2026, after the 18-run red-team publish spent ~1.5 h and three attempts re-downloading the

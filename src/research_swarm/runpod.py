@@ -19,12 +19,20 @@ startup fails or times out, on SIGINT/SIGTERM/SIGHUP while the launcher holds it
 exit of a ``PodSession`` that still owns it, and by ``down``. As a server-side backstop every pod
 carries ``stopAt`` (RunPod stops it at that time even if the host dies) and ``restarts NEVER`` (a
 crashed vLLM leaves an EXITED pod, which bills no compute). Weights live on a network volume, which
-termination detaches and keeps, so later starts skip the download.
+termination detaches and keeps, so later starts skip the download; or, with no volume (DeepSeek
+batch, owner decision December 14, 2026), they download onto a large container disk at every start
+(``PodSpec.predownload``: a parallel Xet download before ``vllm serve``, disk ``no_volume_disk_gb``).
+
+Shared pod: ``launch(..., share_count=N, share_runs=[...])`` writes one endpoint record that N run
+configs name (``self_hosted.endpoint_file``); each run is charged ``cost_per_hr_usd / N``
+(research_swarm.self_hosted). ``scripts/runpod_batch.py`` runs the arms.
 """
 from __future__ import annotations
 
 import atexit
 import datetime
+import math
+import shlex
 import json
 import os
 import re
@@ -57,6 +65,7 @@ VOLUME_PATH = "/workspace"
 HF_HOME = f"{VOLUME_PATH}/hf"
 POD_NAME_PREFIX = "gdm-swarm-vllm-"
 PREFETCH_NAME_PREFIX = "gdm-swarm-prefetch-"
+VOLUME_NAME_PREFIX = "gdm-swarm-"
 PREFETCH_IMAGE = "python:3.12-slim"
 PREFETCH_DONE_MARKER = "GDM_PREFETCH_DONE"
 DEFAULT_GPU_TYPE = "NVIDIA H200"
@@ -109,6 +118,22 @@ FAMILIES = {
 }
 COMMON_ENV = {"HF_HOME": HF_HOME, "VLLM_ENGINE_READY_TIMEOUT_S": "3600", "HF_HUB_DISABLE_TELEMETRY": "1",
               "VLLM_NO_USAGE_STATS": "1", "DO_NOT_TRACK": "1"}
+# Fast download onto the container disk (no network volume): hf_xet's high-performance mode (more
+# parallel range requests and a larger buffer) and patient timeouts; no chunk cache (one download).
+FAST_DOWNLOAD_ENV = {"HF_XET_HIGH_PERFORMANCE": "1", "HF_XET_CHUNK_CACHE_SIZE_BYTES": "0",
+                     "HF_HUB_DOWNLOAD_TIMEOUT": "60", "HF_HUB_ETAG_TIMEOUT": "60", "HF_HUB_DISABLE_PROGRESS_BARS": "1"}
+DOWNLOAD_DONE_MARKER = "GDM_DOWNLOAD_DONE"
+DEFAULT_DOWNLOAD_WORKERS = 32
+# Runs before ``vllm serve`` in a predownload pod: snapshot_download with many workers (argv: repo, revision,
+# workers), so vLLM then loads from the local HF cache.
+PREDOWNLOAD_PY = ("import sys; from huggingface_hub import snapshot_download; "
+                  "snapshot_download(sys.argv[1], revision=sys.argv[2], max_workers=int(sys.argv[3]))")
+
+
+def no_volume_disk_gb(size_gb):
+    """Container disk for weights downloaded at start (no volume): weights x 1.25 + 60 GB (image, vLLM
+    compile caches, logs), rounded up to 50 GB. DeepSeek V4.1 Flash (510.3 GB) -> 700 GB."""
+    return int(math.ceil((float(size_gb) * 1.25 + 60) / 50) * 50)
 
 
 @dataclass(frozen=True)
@@ -367,6 +392,29 @@ class RunPodClient:
             body["type"] = volume_type
         return self.request("POST", "/network-volumes", body=body, ok=(200, 201))
 
+    def get_network_volume(self, volume_id):
+        """The volume object, or None once it no longer exists (404)."""
+        try:
+            return self.request("GET", f"/network-volumes/{urllib.parse.quote(volume_id, safe='')}")
+        except RunPodError as error:
+            if error.status == 404:
+                return None
+            raise
+
+    def delete_network_volume(self, volume_id, *, expected_name=None):
+        """Permanently delete one of our network volumes (name prefix VOLUME_NAME_PREFIX, and equal to
+        ``expected_name`` when given); refuses anything else. Returns the deleted volume's record."""
+        volume = self.get_network_volume(volume_id)
+        if volume is None:
+            raise RunPodError(f"network volume {volume_id} not found", status=404)
+        name = str(volume.get("name", ""))
+        if not name.startswith(VOLUME_NAME_PREFIX):
+            raise RunPodError(f"refusing to delete volume {volume_id} named {name!r} (not {VOLUME_NAME_PREFIX}*)")
+        if expected_name is not None and name != expected_name:
+            raise RunPodError(f"volume {volume_id} is named {name!r}, not {expected_name!r}")
+        self.request("DELETE", f"/network-volumes/{urllib.parse.quote(volume_id, safe='')}")
+        return volume
+
 
 def _problem(method, path, status, raw, key):
     title = detail = code = None
@@ -406,6 +454,9 @@ class PodSpec:
     max_hours: float = DEFAULT_MAX_HOURS
     name: str | None = None
     preset: str | None = None
+    # Download the weights (parallel, FAST_DOWNLOAD_ENV) before ``vllm serve``; for no-volume pods.
+    predownload: bool = False
+    download_workers: int = DEFAULT_DOWNLOAD_WORKERS
 
     @classmethod
     def from_preset(cls, preset_name, **overrides):
@@ -449,7 +500,20 @@ class PodSpec:
         return args
 
     def env(self):
-        return {**COMMON_ENV, **FAMILIES[self.family]["env"], **{k: str(v) for k, v in self.extra_env.items()}}
+        fast = FAST_DOWNLOAD_ENV if self.predownload else {}
+        return {**COMMON_ENV, **fast, **FAMILIES[self.family]["env"], **{k: str(v) for k, v in self.extra_env.items()}}
+
+    def entrypoint_and_cmd(self, api_key=REDACTED):
+        """(entrypoint, cmd): ``vllm serve ARGS``, or with ``predownload`` a shell that downloads first
+        and then execs vllm (the --api-key value is the caller's; redacted by default)."""
+        if not self.predownload:
+            return ["vllm", "serve"], self.vllm_args(api_key)
+        download = " ".join(shlex.quote(a) for a in ("python3", "-c", PREDOWNLOAD_PY, self.repo,
+                                                     self.revision or "main", str(int(self.download_workers))))
+        serve = " ".join(shlex.quote(a) for a in ["vllm", "serve", *self.vllm_args(api_key)])
+        script = (f"echo GDM_DOWNLOAD_START $(date -u +%FT%TZ) && {download} && "
+                  f"echo {DOWNLOAD_DONE_MARKER} $(date -u +%FT%TZ) && exec {serve}")
+        return ["sh", "-c"], [script]
 
     def request_body(self, api_key=REDACTED, *, now=None):
         """The POST /v2/pods body. ``api_key`` is the vLLM key (default: redacted, for display)."""
@@ -462,8 +526,8 @@ class PodSpec:
             "disk": int(self.disk_gb),
             "ports": [f"{VLLM_PORT}/http"],
             "env": self.env(),
-            "entrypoint": ["vllm", "serve"],
-            "cmd": self.vllm_args(api_key),
+            "entrypoint": self.entrypoint_and_cmd(api_key)[0],
+            "cmd": self.entrypoint_and_cmd(api_key)[1],
             "stopAt": _iso(now + datetime.timedelta(hours=self.max_hours)),
             "restarts": {"policy": "NEVER"},
         }
@@ -474,24 +538,54 @@ class PodSpec:
         return body
 
 
+# Runs inside the prefetch pod after the download: compares the local snapshot with the HF repo
+# listing at the pinned revision (every file present, sizes equal) and prints one verify line.
+PREFETCH_VERIFY_MARKER = "GDM_PREFETCH_VERIFY"
+PREFETCH_VERIFY_PY = (
+    "import os,sys,json\n"
+    "from huggingface_hub import HfApi, snapshot_download\n"
+    "repo, rev = sys.argv[1], sys.argv[2]\n"
+    "info = HfApi().model_info(repo, revision=rev, files_metadata=True)\n"
+    "remote = {s.rfilename: s.size for s in info.siblings}\n"
+    "path = snapshot_download(repo, revision=rev, local_files_only=True)\n"
+    "local = {}\n"
+    "for root, _, files in os.walk(path):\n"
+    "    for f in files:\n"
+    "        full = os.path.join(root, f)\n"
+    "        local[os.path.relpath(full, path)] = os.path.getsize(full)\n"
+    "missing = sorted(set(remote) - set(local))\n"
+    "bad = sorted(k for k in remote if k in local and remote[k] is not None and local[k] != remote[k])\n"
+    "ok = not missing and not bad\n"
+    f"print('{PREFETCH_VERIFY_MARKER}', 'ok' if ok else 'FAIL', 'commit=' + str(info.sha), "
+    "'files=%d/%d' % (len(local), len(remote)), 'bytes=%d/%d' % (sum(local.values()), "
+    "sum(v or 0 for v in remote.values())), 'missing=%d' % len(missing), 'size_mismatch=%d' % len(bad), "
+    "json.dumps((missing + bad)[:5]), flush=True)\n"
+    "sys.exit(0 if ok else 1)\n"
+)
+
+
 def prefetch_body(spec, *, cpu_id="cpu3c", vcpus=8, data_center_id=None, max_hours=3.0, now=None):
     """POST /v2/pods body for a cheap CPU pod that downloads the weights into the network volume's
-    HF cache (the layout vLLM reads with HF_HOME), prints PREFETCH_DONE_MARKER and exits. Avoids paying
-    GPU time for the first download. Needs a data center with both CPU pods and the volume."""
+    HF cache (the layout vLLM reads with HF_HOME), checks them against the HF listing, prints
+    PREFETCH_DONE_MARKER and then idles (so its log can be read while it is RUNNING) until the
+    launcher terminates it or stopAt. Avoids paying GPU time for the first download. Needs a data
+    center with both CPU pods and the volume. A failed download or check exits (restarts NEVER)."""
     if not spec.network_volume_id:
         raise ValueError("prefetch needs a network volume")
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    revision = f" --revision {spec.revision}" if spec.revision else ""
-    script = (f"pip install -q 'huggingface_hub[hf_xet]>=1.0' && "
-              f"hf download {spec.repo}{revision} --max-workers 16 >/dev/null && "
-              f"echo {PREFETCH_DONE_MARKER} {spec.repo} {spec.revision or 'main'}")
+    revision = spec.revision or "main"
+    script = (f"pip install -q --root-user-action=ignore 'huggingface_hub[hf_xet]>=1.0' && "
+              f"hf download {spec.repo} --revision {revision} --max-workers 16 >/dev/null && "
+              f"python -c \"$GDM_PREFETCH_VERIFY_PY\" {spec.repo} {revision} && "
+              f"echo {PREFETCH_DONE_MARKER} {spec.repo} {revision} && sleep {int(max_hours * 3600)}")
     body = {
         "name": f"{PREFETCH_NAME_PREFIX}{spec.name[len(POD_NAME_PREFIX):] if spec.name.startswith(POD_NAME_PREFIX) else spec.name}",
         "image": PREFETCH_IMAGE,
         "cloud": "SECURE",
         "cpu": {"id": cpu_id, "vcpuCount": int(vcpus)},
         "disk": 20,
-        "env": {"HF_HOME": HF_HOME, "HF_HUB_DISABLE_TELEMETRY": "1"},
+        "env": {"HF_HOME": HF_HOME, "HF_HUB_DISABLE_TELEMETRY": "1", "HF_XET_CHUNK_CACHE_SIZE_BYTES": "0", "HF_HUB_DISABLE_PROGRESS_BARS": "1",
+                "GDM_PREFETCH_VERIFY_PY": PREFETCH_VERIFY_PY},
         "cmd": ["sh", "-c", script],
         "mounts": {"network": [{"volumeId": spec.network_volume_id, "path": VOLUME_PATH}]},
         "stopAt": _iso(now + datetime.timedelta(hours=max_hours)),
@@ -551,9 +645,9 @@ def check_hf_repo(repo, revision=None, family=None, http_get=None):
     http_get = http_get or _http_get_json
     rev = revision or "main"
     meta = http_get(f"{HF_API}{repo}/revision/{rev}")
-    config = http_get(f"https://huggingface.co/{repo}/resolve/{rev}/config.json")
-    archs = config.get("architectures") or []
-    quant = config.get("quantization_config") or (config.get("text_config") or {}).get("quantization_config") or {}
+    hf_config = http_get(f"https://huggingface.co/{repo}/resolve/{rev}/config.json")
+    archs = hf_config.get("architectures") or []
+    quant = hf_config.get("quantization_config") or (hf_config.get("text_config") or {}).get("quantization_config") or {}
     files = sorted(s.get("rfilename") for s in meta.get("siblings") or [])
     problems = []
     if meta.get("gated") not in (False, None):
@@ -670,7 +764,7 @@ def state_path(endpoint_file):
     return path.with_name(path.stem + ".pod-state.json")
 
 
-def endpoint_record(pod, spec, started_at):
+def endpoint_record(pod, spec, started_at, *, share_count=1, share_runs=None):
     cost = pod.get("cost")
     if not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost <= 0:
         raise RunPodError(f"pod {pod.get('id')} reports no positive hourly cost ({cost!r})")
@@ -684,6 +778,9 @@ def endpoint_record(pod, spec, started_at):
         "gpu_count": int(gpu.get("count") or spec.gpu_count),
         "cost_per_hr_usd": float(cost),
         "started_at": started_at,
+        # Runs sharing this pod (research_swarm.self_hosted: each is charged cost_per_hr_usd / share_count).
+        "share_count": int(share_count),
+        **({"share_runs": list(share_runs)} if share_runs else {}),
         # Informational (ignored by research_swarm.self_hosted).
         "max_model_len": spec.max_model_len,
         "model_repo": spec.repo,
@@ -691,6 +788,7 @@ def endpoint_record(pod, spec, started_at):
         "image": spec.image,
         "data_center_id": pod.get("dataCenterId"),
         "stop_at": pod.get("stopAt"),
+        "weights": "network volume" if spec.network_volume_id else "container disk (downloaded at start)",
         "launcher": "scripts/runpod_pod.py",
     }
 
@@ -758,7 +856,10 @@ class PodSession:
 
     def __init__(self, client, *, mode="terminate", log=print, install_signals=True, run_dir=None, budget_usd=None):
         self.client = client
-        self.run_dir = run_dir
+        # One run directory, or several (runs sharing the pod on this host): each gets its tail.
+        self.run_dirs = [d for d in (run_dir if isinstance(run_dir, (list, tuple)) else [run_dir]) if d]
+        self.run_dir = self.run_dirs[0] if self.run_dirs else None
+        self.stopped_at = None
         self.budget_usd = budget_usd
         self.mode = mode
         self.log = log
@@ -804,12 +905,13 @@ class PodSession:
                     self.log(f"TEARDOWN FAILED for pod {self.pod_id}: {error}. Run `scripts/runpod_pod.py down "
                              f"--pod-id {self.pod_id}` (stopAt backstop still applies).")
                 return
-            if self.run_dir:
+            self.stopped_at = time.time()
+            for run_dir in self.run_dirs:  # the same stop time for every sharing run
                 try:
-                    charge_pod_tail(self.run_dir, time.time(), self.budget_usd, log=self.log)
+                    charge_pod_tail(run_dir, self.stopped_at, self.budget_usd, log=self.log)
                 except Exception as error:
                     if self.log:
-                        self.log(f"pod tail charge failed: {type(error).__name__}: {error}")
+                        self.log(f"pod tail charge failed for {run_dir}: {type(error).__name__}: {error}")
 
     def _on_signal(self, signum, frame):
         self.close(reason=f"signal {signum}")
@@ -830,7 +932,7 @@ class PodSession:
 
 def launch(client, spec, vllm_key, endpoint_file, *, session, health_timeout=DEFAULT_HEALTH_TIMEOUT,
            health_interval=15, opener=urllib.request.urlopen, log=print, sleep=time.sleep, clock=time.monotonic,
-           require_auth=True):
+           require_auth=True, share_count=1, share_runs=None):
     """Create the pod, wait until the model is served, write the endpoint record and return it.
     On any failure the session tears the pod down (the caller's ``with session``)."""
     started_at = utc_now_iso()
@@ -861,7 +963,7 @@ def launch(client, spec, vllm_key, endpoint_file, *, session, health_timeout=DEF
     if require_auth and auth_enforced(base_url, opener=opener) is not True:
         raise RunPodError("the endpoint answered without the API key; refusing to publish it")
     current = client.get_pod(pod_id) or pod
-    record = endpoint_record({**pod, **current}, spec, started_at)
+    record = endpoint_record({**pod, **current}, spec, started_at, share_count=share_count, share_runs=share_runs)
     write_private_json(endpoint_file, record)
     log(f"healthy: {record['base_url']} serves {spec.served_model_name}; record {endpoint_file}")
     return record
@@ -898,27 +1000,42 @@ def with_overrides(spec, **overrides):
     return replace(spec, **{k: v for k, v in overrides.items() if v is not None})
 
 
+def _log_lines(client, pod_id, tail=50):
+    try:
+        entries = client.pod_logs(pod_id, tail=tail)
+    except RunPodError:
+        return []
+    return [str(e.get("line", "")) if isinstance(e, dict) else str(e) for e in entries]
+
+
 def prefetch(client, spec, *, session, cpu_id="cpu3c", vcpus=8, data_center_id=None, timeout=3 * 3600,
-             interval=30, log=print, sleep=time.sleep, clock=time.monotonic):
-    """Download the weights into the network volume with a CPU pod, confirm the done marker in its
-    log, then terminate it. Returns the marker line."""
+             interval=30, log_every=4, log=print, sleep=time.sleep, clock=time.monotonic):
+    """Download the weights into the network volume with a CPU pod, wait for the done marker (read
+    from its log while it idles RUNNING, or after it exits), then terminate it. Returns the verify
+    and done lines; raises unless the in-pod check against the HF listing passed."""
     pod = client.create_pod(prefetch_body(spec, cpu_id=cpu_id, vcpus=vcpus, data_center_id=data_center_id,
                                           max_hours=timeout / 3600 + 0.25))
     pod_id = pod["id"]
     session.own(pod_id)
     log(f"prefetch pod {pod_id} ({vcpus} vCPU {cpu_id}, {pod.get('cost')} USD/h) downloading {spec.repo}@{spec.revision}")
-    deadline = clock() + timeout
+    deadline, polls, lines, status = clock() + timeout, 0, [], None
     while True:
         current = client.get_pod(pod_id)
         status = current.get("status") if current else None
         if status in TERMINAL_FAILED or status is None:
+            lines = _log_lines(client, pod_id)
             break
+        polls += 1
+        if status == "RUNNING" and polls % max(1, log_every) == 0:
+            lines = _log_lines(client, pod_id)
+            if any(line.startswith(PREFETCH_DONE_MARKER) for line in lines):
+                break
         if clock() >= deadline:
             raise HealthTimeout(f"prefetch not finished after {timeout:.0f} s")
         sleep(interval)
-    lines = [str(e.get("line", "")) if isinstance(e, dict) else str(e) for e in client.pod_logs(pod_id, tail=50)]
     done = next((line for line in lines if line.startswith(PREFETCH_DONE_MARKER)), None)
+    verify = next((line for line in lines if line.startswith(PREFETCH_VERIFY_MARKER)), None)
     session.close(reason="prefetch finished")
-    if not done:
-        raise RunPodError(f"prefetch pod {pod_id} ended ({status}) without {PREFETCH_DONE_MARKER}; last lines: {lines[-5:]}")
-    return done
+    if not done or not verify or not verify.split()[1:2] == ["ok"]:
+        raise RunPodError(f"prefetch pod {pod_id} ended ({status}) without a passing check; last lines: {lines[-5:]}")
+    return verify + "\n" + done

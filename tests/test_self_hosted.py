@@ -174,7 +174,7 @@ class ConfigTests(unittest.TestCase):
     def test_existing_configs_are_unrouted_and_unchanged(self):
         for path in sorted((ROOT / "configs").glob("*.json")):
             config = json.loads(path.read_text())
-            if path == SMOKE_CONFIG:
+            if path == SMOKE_CONFIG or "-selfhosted-" in path.name:  # routed on purpose (test_runpod)
                 continue
             with self.subTest(config=path.name):
                 self.assertFalse(self_hosted.configured(config))
