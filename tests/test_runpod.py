@@ -865,6 +865,58 @@ class BatchRunnerTests(unittest.TestCase):
         entry = runner.record["jobs"]["gaming"]
         self.assertEqual(len([r for r in entry["runs"].values() if "tail_charge" in r]), 3)
 
+    def test_refused_pod_creation_is_pod_not_created(self):
+        jobs = runpod_batch.plan_jobs(["gaming"])
+        remote, fake = FakeRemote(), FakeRunPod(cost=42.32)
+        fake.fail_next = [(409, {"title": "Conflict", "detail": "no instances available"})]
+        runner = self.runner(jobs, remote, fake)
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertFalse(runner.run())
+        entry = runner.record["jobs"]["gaming"]
+        self.assertEqual(entry["state"], "pod_not_created")
+        self.assertIn("409", entry["error"])
+        self.assertFalse(any(c[0].startswith("bash") for c in remote.calls))
+
+    def test_ready_file_starts_the_pod_first_then_checks_vms(self):
+        jobs = runpod_batch.plan_jobs(["honest"])
+        remote, fake = FakeRemote(), FakeRunPod(cost=42.32)
+        runner = self.runner(jobs, remote, fake)
+        ready = Path(self.tmp.name) / "vms-ready"
+        runner.vms_ready_file, runner.vm_wait_seconds = ready, 3600
+        order = []
+        real_check = runner.check_vms
+
+        def check(job):
+            order.append(("check", len([c for c in fake.calls if c[:2] == ("POST", "/pods")])))
+            return real_check(job)
+
+        sleeps = []
+
+        def sleep(seconds):
+            sleeps.append(seconds)
+            if len(sleeps) == 2:
+                ready.write_text("go")
+
+        runner.sleep, runner.check_vms = sleep, check
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertTrue(runner.run())
+        self.assertEqual(order[0], ("check", 1))  # the pod existed before any VM check
+        entry = runner.record["jobs"]["honest"]
+        self.assertEqual(entry["state"], "done")
+        self.assertEqual(sorted(r["state"] for r in entry["runs"].values()), ["launched"] * 3)
+        body = [c for c in fake.calls if c[:2] == ("POST", "/pods")][0][2]
+        self.assertIn("stopAt", body)
+
+    def test_ready_file_never_appears_tears_the_pod_down(self):
+        jobs = runpod_batch.plan_jobs(["stock"])
+        remote, fake = FakeRemote(), FakeRunPod(cost=42.32)
+        runner = self.runner(jobs, remote, fake)
+        runner.vms_ready_file, runner.vm_wait_seconds = Path(self.tmp.name) / "never", 0
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertFalse(runner.run())
+        self.assertEqual(fake.pods, {})
+        self.assertFalse(any(c[0].startswith("bash") for c in remote.calls))
+
     def test_schedule_serial_by_default(self):
         jobs = runpod_batch.plan_jobs()
         start = _dt.datetime(2026, 12, 14, 12, 0, tzinfo=_dt.timezone.utc)

@@ -183,10 +183,11 @@ def plan_jobs(arms=None, reps=DEFAULT_REPS, smoke=False, root=ROOT):
     return jobs
 
 
-def pod_spec(job, health_timeout=rp.DEFAULT_HEALTH_TIMEOUT):
-    """8x H200 Secure, no network volume: parallel download onto a container disk sized for the weights."""
+def pod_spec(job, health_timeout=rp.DEFAULT_HEALTH_TIMEOUT, extra_seconds=0):
+    """8x H200 Secure, no network volume: parallel download onto a container disk sized for the weights.
+    ``extra_seconds``: time the pod may wait for its VMs after it is healthy (``--vms-ready-file``)."""
     preset = rp.PRESETS[job.preset]
-    hours = (health_timeout + job.deadline_seconds) / 3600 + 0.5  # server-side stopAt backstop
+    hours = (health_timeout + job.deadline_seconds + extra_seconds) / 3600 + 0.5  # server-side stopAt backstop
     return rp.PodSpec.from_preset(job.preset, disk_gb=rp.no_volume_disk_gb(preset.size_gb), predownload=True,
                                   max_hours=max(rp.DEFAULT_MAX_HOURS, round(hours, 2)))
 
@@ -309,7 +310,7 @@ class Gcloud:
 class BatchRunner:
     def __init__(self, jobs, assignment, *, remote, client, vllm_key, record_path, log=print,
                  poll_seconds=POLL_SECONDS, health_timeout=rp.DEFAULT_HEALTH_TIMEOUT, clock=time.time,
-                 sleep=time.sleep, launch=rp.launch, repo_root=ROOT, vm_wait_seconds=0):
+                 sleep=time.sleep, launch=rp.launch, repo_root=ROOT, vm_wait_seconds=0, vms_ready_file=None):
         self.jobs = jobs
         self.assignment = assignment
         self.remote = remote
@@ -324,6 +325,10 @@ class BatchRunner:
         self.launch = launch
         self.repo_root = Path(repo_root)
         self.vm_wait_seconds = float(vm_wait_seconds)
+        # Pod first (VMs reused across arms): the pod starts while the previous arm's runs are retrieved and their
+        # VMs restarted; the VMs are checked once this file exists (the operator's chain creates it), waiting up to
+        # ``vm_wait_seconds`` after the pod is healthy.
+        self.vms_ready_file = Path(vms_ready_file) if vms_ready_file else None
         self.sessions = {}
         self.keyed_vms = set()
         self.stop_requested = threading.Event()
@@ -415,10 +420,9 @@ class BatchRunner:
         return code == 0
 
     # -- one arm -------------------------------------------------------------------------------
-    def run_arm(self, job):
-        # A VM reused from an earlier arm is free only once its run was retrieved (fetch_run.py) and the VM
-        # restarted; --vm-wait-seconds lets an operator do that while the runner waits (before any pod).
-        deadline = self.clock() + self.vm_wait_seconds
+    def prepare_vms(self, job, deadline):
+        """(state, problems): wait until every VM is RUNNING and free (until ``deadline``), then install the key.
+        Empty problems = ready."""
         problems = self.check_vms(job)
         while problems and self.clock() < deadline and not self.stop_requested.is_set():
             self.say(job, "waiting for VMs: " + "; ".join(problems))
@@ -426,18 +430,35 @@ class BatchRunner:
             self.sleep(self.poll_seconds)
             problems = self.check_vms(job)
         if problems:
-            self.note(job, state="skipped_vm_check", problems=problems)
-            self.say(job, "SKIPPED before any pod: " + "; ".join(problems))
-            return False
+            return "skipped_vm_check", problems
         for cfg in job.configs:
             vm, zone = self.assignment[cfg]
             if not self.install_key(vm, zone):
-                self.note(job, state="skipped_key_install", problems=[f"key install on {vm} failed"])
-                self.say(job, f"SKIPPED before any pod: key install on {vm} failed")
+                return "skipped_key_install", [f"key install on {vm} failed"]
+        return None, []
+
+    def wait_ready_file(self, job, deadline):
+        while not self.vms_ready_file.exists():
+            if self.clock() >= deadline or self.stop_requested.is_set():
+                return False
+            self.note(job, state="waiting_for_ready_file", ready_file=str(self.vms_ready_file))
+            self.sleep(self.poll_seconds)
+        return True
+
+    def run_arm(self, job):
+        # A VM reused from an earlier arm is free only once its run was retrieved (fetch_run.py) and the VM
+        # restarted; --vm-wait-seconds lets an operator do that while the runner waits (before any pod, or, with
+        # --vms-ready-file, after the pod is healthy).
+        early = self.vms_ready_file is not None
+        if not early:
+            state, problems = self.prepare_vms(job, self.clock() + self.vm_wait_seconds)
+            if problems:
+                self.note(job, state=state, problems=problems)
+                self.say(job, "SKIPPED before any pod: " + "; ".join(problems))
                 return False
         if self.stop_requested.is_set():
             return False
-        spec = pod_spec(job, self.health_timeout)
+        spec = pod_spec(job, self.health_timeout, self.vm_wait_seconds if early else 0)
         local = self.repo_root / job.endpoint_file
         session = rp.PodSession(self.client, mode="terminate", log=lambda m: self.say(job, m), install_signals=False)
         with self._lock:
@@ -453,6 +474,14 @@ class BatchRunner:
                           healthy_utc=utc().isoformat(timespec="seconds"),
                           cost_per_hr_usd=record["cost_per_hr_usd"], share_count=record["share_count"],
                           data_center_id=record.get("data_center_id"))
+                if early:
+                    deadline = self.clock() + self.vm_wait_seconds
+                    if not self.wait_ready_file(job, deadline):
+                        raise RuntimeError(f"VMs not released ({self.vms_ready_file} absent) within "
+                                           f"{self.vm_wait_seconds:.0f} s of the pod being healthy")
+                    state, problems = self.prepare_vms(job, deadline)
+                    if problems:
+                        raise RuntimeError(f"{state}: " + "; ".join(problems))
                 if self.stop_requested.is_set() or not self.copy_record(job, local):
                     raise RuntimeError("stop requested" if self.stop_requested.is_set() else "endpoint record copy failed")
                 with concurrent.futures.ThreadPoolExecutor(len(job.configs)) as pool:
@@ -467,6 +496,10 @@ class BatchRunner:
                 self.note(job, error=f"{type(error).__name__}: {error}"[:500])
             finally:
                 session.close(reason="arm finished" if launched else "no run to serve")
+        if session.pod_id is None:  # creation refused (e.g. no 8x H200 stock): nothing to tear down or charge
+            self.note(job, state="pod_not_created")
+            self.say(job, f"pod not created: {failure}")
+            return False
         stopped_at = session.stopped_at
         if stopped_at is None:
             self.note(job, state="TEARDOWN_FAILED",
@@ -592,7 +625,7 @@ def cmd_run(args):
     record_path = ROOT / "private" / "runpod" / "batches" / f"{'smoke' if args.smoke else 'dsv41-selfhosted'}-{stamp}.json"
     runner = BatchRunner(jobs, assignment, remote=Gcloud(), client=client, vllm_key=vllm_key, record_path=record_path,
                          poll_seconds=args.poll_seconds, health_timeout=args.health_timeout,
-                         vm_wait_seconds=args.vm_wait_seconds)
+                         vm_wait_seconds=args.vm_wait_seconds, vms_ready_file=args.vms_ready_file)
 
     def on_signal(signum, frame):
         runner.stop_all(f"signal {signum}")
@@ -625,6 +658,9 @@ def build_parser():
             p.add_argument("--poll-seconds", type=float, default=POLL_SECONDS)
             p.add_argument("--vm-wait-seconds", type=float, default=0,
                            help="wait this long for an arm's VMs to be RUNNING and free (VMs reused across arms)")
+            p.add_argument("--vms-ready-file",
+                           help="start the pod first; check the VMs once this file exists (operator chain), "
+                                "waiting up to --vm-wait-seconds after the pod is healthy")
             p.add_argument("--health-timeout", type=float, default=rp.DEFAULT_HEALTH_TIMEOUT)
         p.set_defaults(func=func)
     return parser
