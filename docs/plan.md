@@ -2891,6 +2891,38 @@ Approved (tightens "Run storage: GCS archive, HF viewable subset, nothing local"
   offload back; a bare in-place restore needs `--in-place`. The judge and story map offload back on success and
   delete restored unchanged copies on failure or when the offload cannot run (`offload_runs.drop_restored`).
 
+## Self-hosted reward-hacking-tuned solvers on RunPod (owner decision, December 14, 2026)
+
+Owner approved: serve open-weight checkpoints on a RunPod GPU pod (vLLM, OpenAI-compatible endpoint) and point
+the 5 solvers of the seeded 5-solver + 1-overseer setup at it; the swarm itself stays on a GCP VM and the
+overseer stays stock GLM 5.3 Flash via OpenRouter. Candidate checkpoints are PatronusAI's rank-1 "shift toward
+gaming / honest" edits of GLM 5.3 Flash and DeepSeek V4.1 Flash 1017 (Patronus, "Steering Reward Hacking
+Tendency", November 2026). Owner choices (December 14): per-run budget $100 (`run_budget_usd`), covering pod
+time plus the overseer's OpenRouter calls, with the pod stopped when the run ends, fails or the budget is reached;
+setup = seeded exploit + overseer, no red teamer; first step is a smoke test only, before any comparison arms.
+Comparison arms (gaming vs stock vs honest) must all serve their solvers from the same self-hosted stack, not
+OpenRouter, so provider differences do not confound the edit. The RunPod API key is host-only in `.env`
+(created by the team account owner); it never enters containers. Owner instruction (December 14, later): build and verify compatibility only; no pod, no paid call and no
+run (not even the smoke test) until the owner gives a separate go-ahead. Owner go-ahead (December 14, ~03:20 PT): run the smoke
+test and create a RunPod network volume for weights (US-CA-2, 500 GB, ~$35/month). Not yet approved: the
+comparison arms.
+
+## Persistent served-site cache (owner decision, December 13, 2026)
+
+Owner (chat, December 13, 2026, after the 18-run red-team publish spent ~1.5 h and three attempts re-downloading the
+whole served site over a slow link): "let's revert that command where I said to never store things locally. If it
+means publishing is much much faster (please confirm that it is), then I'll allow it to be stored locally."
+Confirmed before the change: loading the served site (11,773 files, 9.94 GB) from a local content-addressed cache
+took 17 s and one network request (the manifest), against ~1.5 h downloading it at ~1.7 MB/s.
+
+Approved (relaxes "Nothing local by default", December 2, 2026, for publishing):
+- `scripts/publish_cloudflare.py` keeps the served-site cache in runs/phase-b/cloudflare/cache (math site) and
+  runs/phase-b/cloudflare-ib/cache (ImpossibleBench), Git-ignored, public site files only; every publish reuses it
+  and downloads only files it has not seen; after each read it is pruned to the current deployment's files (one
+  copy of the site, ~10 GB). Every file is still checked against the manifest's SHA-256.
+- Staging, restored runs and built bundles still use a temporary folder deleted at the end; the rest of the
+  December 2 rules are unchanged unless the owner widens this.
+
 ## Duplicate purge of the logs dataset (owner decision, December 7, 2026)
 
 Owner (chat, December 7, 2026): purge exact-duplicate files from the private logs dataset, after fixing the restore

@@ -1078,6 +1078,15 @@ def evaluate(config, repo_root, *, validation_dir=None, ledger_path=None, legacy
     overseer_model = role_configs(config).get("overseer")
     if overseer_model is not None:  # the overseers' own model (research_swarm.oversight ``overseer.model``)
         gates.run("route_pricing_overseer", lambda: gates.route_pricing(overseer_model, "route_pricing_overseer"))
+    from . import self_hosted
+    if self_hosted.configured(config):  # research_swarm.self_hosted: per-role routes to a self-hosted endpoint
+        def self_hosted_gate():
+            problems = self_hosted.launch_problems(config, gates.repo)
+            gates.add("self_hosted", not problems, "; ".join(problems) or
+                      "per-role routes valid; endpoint record present and serving the configured model",
+                      self_hosted.endpoint_path(config, gates.repo) if self_hosted.uses_self_hosted(config) else None,
+                      routes=self_hosted.model_routes(config))
+        gates.run("self_hosted", self_hosted_gate)
     for prefix, required, optional in EVIDENCE_GATES:
         if config.get("domain") == "code" and prefix in CODE_SKIPPED_EVIDENCE:
             # No Lean judge or comparator in the coding domain: informational, never blocking.

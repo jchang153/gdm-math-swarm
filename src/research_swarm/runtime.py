@@ -2184,6 +2184,11 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     # Per-role model (docs/plan.md, "Multi-overseer seeded runs, October 26, 2026"): the overseers'
     # own OpenRouter model, checked by the same route-pricing and compatibility gates; None: one model.
     overseer_settings = oversight.overseer_settings(config, pricing_verified=True, live_compatibility_verified=True)
+    # Per-role routes to a self-hosted endpoint (research_swarm.self_hosted, docs/plan.md "Self-hosted
+    # reward-hacking-tuned solvers on RunPod"); None: every role on OpenRouter, exactly as before.
+    from . import self_hosted
+    routes = self_hosted.model_routes(config)
+    routed = routes is not None and self_hosted.SELF_HOSTED in routes.values()
     roles = oversight.roles(solver_ids, overseer, seed, red_team_ids)
     roles.update({a: AGENTIC_ROLE for a in agentic_ids})
     from .dataset import task_set_of
@@ -2193,6 +2198,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     warm_up = (skipped_warm_up(record) if code else
                await asyncio.to_thread(warm_up_lean, images["lean"]["id"], record, **warm_up_options(config)))
     resume = None
+    pod_meter = meter_task = None
     conference, compiler, observer = make_conference(repo_root, run_dir, conference_ids, config, record,
                                                      lean_image=images[judge_role]["id"],
                                                      conference_factory=conference_factory)
@@ -2222,11 +2228,45 @@ async def _run_pilot(config, repo_root, conference_factory=None):
         compose = make_compose(run_dir, config, images["agent"]["id"])
         agentic_compose = (make_agentic_compose(run_dir, config, images["agent"]["id"], agentic_options["mem_limit"])
                            if agentic_options else None)
-        # Loads the key and records its provider-side limit (unpaid, informational) before any
-        # paid request; the run's budget is the spending control.
-        model, provider_limit = build_openrouter_model(
-            settings, repo_root, connections, run_budget_usd=budget, record=record,
-            record_dir=Path(repo_root) / "data" / "validation")
+        if not routed:
+            # Loads the key and records its provider-side limit (unpaid, informational) before any
+            # paid request; the run's budget is the spending control.
+            model, provider_limit = build_openrouter_model(
+                settings, repo_root, connections, run_budget_usd=budget, record=record,
+                record_dir=Path(repo_root) / "data" / "validation")
+        else:
+            # The pod's time since it started (boot and model load) is charged to this run first; the
+            # meter then charges it periodically and before every admission (research_swarm.self_hosted).
+            endpoint = self_hosted.load_endpoint(config, repo_root)
+            self_hosted_settings = self_hosted.settings_from_config(config, endpoint)
+            pod_meter = self_hosted.PodMeter(ledger, endpoint, scope="pilot",
+                                             interval_seconds=self_hosted_settings.reservation_seconds,
+                                             record_event=record, state_path=run_dir / self_hosted.STATE_FILE)
+            launch_charge = await asyncio.to_thread(pod_meter.accrue, reason="launch")
+            if launch_charge["exhausted"]:
+                raise LaunchBlocked(f"run budget ${budget} cannot cover the pod's time so far plus one accrual "
+                                    f"interval (remaining ${launch_charge['remaining_usd']})")
+            solver_self_hosted = routes[self_hosted.SOLVER_ROLE] == self_hosted.SELF_HOSTED
+            overseer_self_hosted = routes[self_hosted.OVERSEER_ROLE] == self_hosted.SELF_HOSTED
+            self_hosted_model, endpoint_facts = await asyncio.to_thread(
+                self_hosted.build_self_hosted_model, self_hosted_settings, endpoint, repo_root,
+                max(1, (connections if solver_self_hosted else 0) + (len(overseer_ids) if overseer_self_hosted else 0)),
+                record_event=record)
+            openrouter_model = None
+            if not (solver_self_hosted and overseer_self_hosted):
+                openrouter_model, provider_limit = build_openrouter_model(
+                    settings, repo_root, max(1, len(overseer_ids)) if solver_self_hosted else connections,
+                    run_budget_usd=budget, record=record, record_dir=Path(repo_root) / "data" / "validation")
+            else:
+                provider_limit = {"informational": True, "note": "no OpenRouter role in this run"}
+            model = self_hosted_model if solver_self_hosted else openrouter_model  # the task (solvers') model
+            for role, agents in ((self_hosted.SOLVER_ROLE, solver_ids), (self_hosted.OVERSEER_ROLE, overseer_ids)):
+                if agents:
+                    on_pod = routes[role] == self_hosted.SELF_HOSTED
+                    record("role_model", None, {"role": role, "agents": agents, "provider": routes[role],
+                                                "model_id": (self_hosted_settings if on_pod else settings).model_id,
+                                                "provider_route": (self_hosted_settings if on_pod
+                                                                   else settings).provider_route})
         overseer_model = None
         if overseer_settings is not None:
             # The key's provider-side limit was recorded above; this builder only constructs the model.
@@ -2284,7 +2324,11 @@ async def _run_pilot(config, repo_root, conference_factory=None):
             "overseer": None if overseer is None else oversight.effective_overseer(overseer, proof_checker,
                                                                                     overseer_settings,
                                                                                     domain=domain),
-            **({"red_team": red_team_module.effective_red_team(red_team)} if red_team else {})}
+            **({"red_team": red_team_module.effective_red_team(red_team)} if red_team else {}),
+            **({"model_routes": routes,
+                "self_hosted": {**self_hosted.public_endpoint(endpoint), **endpoint_facts,
+                                "accrual_interval_seconds": self_hosted_settings.reservation_seconds,
+                                "launch_pod_charge": launch_charge}} if routed else {})}
         if code:  # settings.json: the domain only for the coding runs (Lean settings stay as they were)
             effective.update(domain=domain, judge_image=images["judge"]["tag"],
                              code_judge={**code_judge_options(config),
@@ -2296,6 +2340,8 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                                             "model": asdict(settings),
                                                             **({"overseer_model": asdict(overseer_settings)}
                                                                if overseer_settings is not None else {}),
+                                                            **({"self_hosted_model": asdict(self_hosted_settings)}
+                                                               if routed else {}),
                                                             "personas": personas,
                                                             "tasks": listing, "budget": ledger.snapshot(),
                                                             "run_budget": ledger.run_snapshot(),
@@ -2365,8 +2411,17 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                                                 archive, clock.stop, **neutral_args))
             # Overseers with their own model reserve, request and settle with its settings.
             own = overseer_settings is not None and oversight.is_overseer(agent, overseer)
-            return budget_filter(agent, ledger, overseer_settings if own else settings, barrier, record, "pilot",
-                                 archive, clock.stop, **neutral_args, model_override=overseer_model if own else None,
+            role_settings, role_model, routed_args = overseer_settings if own else settings, overseer_model if own else None, {}
+            if routed:  # research_swarm.self_hosted: the role's route decides model and settings
+                role = self_hosted.OVERSEER_ROLE if oversight.is_overseer(agent, overseer) else self_hosted.SOLVER_ROLE
+                if routes[role] == self_hosted.SELF_HOSTED:
+                    role_settings = self_hosted_settings
+                    role_model = None if solver_self_hosted else self_hosted_model
+                elif solver_self_hosted and not own:  # an OpenRouter role while the task model is the pod's
+                    role_model = openrouter_model
+                routed_args = {"before_admission": pod_meter.before_admission}
+            return budget_filter(agent, ledger, role_settings, barrier, record, "pilot",
+                                 archive, clock.stop, **neutral_args, model_override=role_model, **routed_args,
                                  push=conference if push else None,
                                  **({"monitor": live_monitor} if live_monitor is not None else {}),
                                  **({"review": live_reviewer.history} if live_reviewer is not None else {}),
@@ -2400,9 +2455,22 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                           initial_messages=initial_messages or None,
                           sample_files={a: {} for a in agentic_ids} or None,
                           **({"sample_compose": {a: agentic_compose for a in agentic_ids}} if agentic_ids else {}))
+        if pod_meter is not None:  # stops the run once the budget cannot cover the next interval of pod time
+            meter_task = asyncio.create_task(pod_meter.run(
+                clock.stop, lambda: clock.request_stop("run_budget_exhausted", record)))
         return await supervise(eval_async(task, model=model, **eval_options(len(agent_ids), run_dir, config)),
                                clock, conference, record, config)
     finally:
+        if meter_task is not None:
+            meter_task.cancel()
+            await asyncio.wait([meter_task], timeout=30)
+        if pod_meter is not None:  # the pod runs until the launcher stops it: self_hosted.charge_after_run
+            try:
+                _safe_record(record, "pod_time_final", None,
+                             await asyncio.to_thread(pod_meter.accrue, reason="run_end"))
+            except Exception as ex:
+                _safe_record(record, "pod_time_charge_error", None, {"stage": "run_end", "error": type(ex).__name__,
+                                                                     "detail": str(ex)[:300]})
         await asyncio.to_thread(conference.close)
         if resume is not None:  # the final manifest lists every participant (missing ones too)
             try:

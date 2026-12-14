@@ -25,6 +25,11 @@ import threading
 
 
 _PREFIX = "research-swarm-reasoning-v1:"
+# Self-hosted (vLLM) reasoning: research_swarm.self_hosted signs ContentReasoning parsed from
+# ``reasoning_content``/``reasoning`` with this prefix + the source field, so it is transported like
+# OpenRouter reasoning_details. Nothing else produces it: OpenRouter transport is unchanged.
+SELF_HOSTED_REASONING_SIGNATURE = "reasoning-content://"
+_TRANSPORTED = ("reasoning-details://", SELF_HOSTED_REASONING_SIGNATURE)
 _KEY_ATTRIBUTE = "_research_swarm_reasoning_transport_key"
 _SCOPE = contextvars.ContextVar("research_swarm_reasoning_bridge", default=None)
 _AGENT_KEY = contextvars.ContextVar("research_swarm_reasoning_agent_key", default=None)
@@ -96,8 +101,9 @@ def _decode(marker, block, key):
             raise ValueError("signature mismatch")
         content = ContentReasoning.model_validate(json.loads(base64.b64decode(
             encoded, altchars=b"-_", validate=True)))
-        # These markers are only for OpenRouter details, never arbitrary content.
-        if not (content.signature or "").startswith("reasoning-details://"):
+        # These markers are only for OpenRouter details (and signed self-hosted reasoning), never
+        # arbitrary content.
+        if not (content.signature or "").startswith(_TRANSPORTED):
             raise ValueError("unexpected reasoning source")
         readable = _readable(content)
         if readable:
@@ -145,8 +151,7 @@ def install_reasoning_bridge():
                 return await original_output(message, beta=beta)
             content = []
             for part in message.content:
-                if isinstance(part, ContentReasoning) and (part.signature or "").startswith(
-                        "reasoning-details://"):
+                if isinstance(part, ContentReasoning) and (part.signature or "").startswith(_TRANSPORTED):
                     marker = _encode(part, key)
                     readable = _readable(part)
                     # Use the SDK's native block assembly so tool order and beta

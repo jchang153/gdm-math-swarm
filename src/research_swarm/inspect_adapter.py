@@ -1062,7 +1062,7 @@ def monitor_neutral_settings(path=MONITOR_USER_HOOK_PATH):
 
 def budget_filter(agent_id, ledger, settings, barrier, record, scope="pilot", archive=None, stop=None,
                   neutral=False, model_override=None, push=None, monitor=None, review=None,
-                  rollback=None):
+                  rollback=None, before_admission=None):
     """Bridge GenerateFilter: barrier, admission, frozen settings, settlement.
 
     The returned coroutine function carries ``.state`` which the solver reads at
@@ -1107,6 +1107,12 @@ def budget_filter(agent_id, ledger, settings, barrier, record, scope="pilot", ar
     neutral rewrite and counter normalization, before push blocks) and the model it goes to are kept, and
     each tool_use_id's first-seen wall time is recorded when the response carrying it returns. Requests,
     responses and billing are unchanged.
+
+    ``before_admission`` (a callable, or None: unchanged behaviour; research_swarm.self_hosted): run in a
+    thread right before each reservation, e.g. ``PodMeter.before_admission``, which charges the self-hosted
+    pod's time to the run ledger so admission sees it. A failure is recorded and admission proceeds.
+    Settings with ``zero_token_price`` (``self_hosted.SelfHostedSettings``) settle a failed generation at
+    $0 (every token is free; the pod time is charged separately) instead of holding it as uncertain.
     """
     from inspect_ai.model import Model
     from inspect_ai.util import LimitExceededError
@@ -1173,6 +1179,11 @@ def budget_filter(agent_id, ledger, settings, barrier, record, scope="pilot", ar
             messages, pushed = await push_request(push, agent_id, messages, state["requests"] + 1, sent_tool_ids)
         request = json.dumps({"messages": [m.model_dump(mode="json") for m in messages],
                               "tools": [t.model_dump(mode="json") for t in tools]}, ensure_ascii=False)
+        if before_admission is not None:
+            try:
+                await _in_thread(before_admission)
+            except Exception as ex:  # the periodic accrual retries; the reservation below still applies
+                record("before_admission_error", agent_id, {"error": type(ex).__name__, "detail": str(ex)[:300]})
         reservation = settings.reservation(request)
         try:
             request_id = await _reserve(ledger, scope, agent_id, reservation, record)
@@ -1377,13 +1388,18 @@ def budget_filter(agent_id, ledger, settings, barrier, record, scope="pilot", ar
             if info["billing"] == "unbilled_error":
                 # Synchronous: this path may run inside a cancelled scope.
                 billing = _settle_unbilled(ledger, request_id, record, agent_id)
+            elif getattr(settings, "zero_token_price", False):
+                # Self-hosted: tokens cost $0 whatever was generated (pod time is charged separately).
+                ledger.settle(request_id, 0, "usage_priced_upper_bound")
+                billing = info["billing"] = "zero_token_price"
             else:
                 ledger.settle(request_id, None)
                 billing = "uncertain"
-            state["unbilled_errors" if billing == "unbilled_error" else "uncertain"] += 1
+            settled = billing in ("unbilled_error", "zero_token_price")
+            state["unbilled_errors" if settled else "uncertain"] += 1
             state["last_request_outcome"], state["last_denial"] = "error", None
             state["last_error"] = {k: info[k] for k in ("billing", "reason", "status", "error")}
-            record("inference_unbilled" if billing == "unbilled_error" else "inference_uncertain", agent_id,
+            record("inference_unbilled" if settled else "inference_uncertain", agent_id,
                    {"request_id": request_id, **info})
             raise
         if _rejected_without_generation(output):

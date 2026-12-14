@@ -79,6 +79,11 @@ SETTLEMENT_BASES = ("provider_reported_cost", "usage_priced_upper_bound", "unbil
 MANUAL_BASIS = "manual_reconciliation"
 RECONCILIATION_BASES = (*SETTLEMENT_BASES, MANUAL_BASIS)
 
+# Costs already incurred outside any request, recorded by ``BudgetLedger.charge`` only (never by
+# ``settle``/``reconcile``): ``pod_time``, a self-hosted model's GPU pod time (research_swarm.self_hosted).
+POD_TIME_BASIS = "pod_time"
+CHARGE_BASES = (POD_TIME_BASIS,)
+
 UNRESOLVED_STATES = ("reserved", "uncertain")
 VIOLATION_STATES = ("estimate_violation", "violation_acknowledged")  # the second only in older ledgers
 LEDGER_STATES = (*UNRESOLVED_STATES, "settled", *VIOLATION_STATES)
@@ -684,6 +689,27 @@ class BudgetLedger:
                        "VALUES (?,?,?,?,?,?,?,?)",
                        (request_id, scope, agent, amount, "reserved", self.run_id, requested, self.owner))
         return request_id
+
+    def charge(self, scope, agent, cost, *, basis=POD_TIME_BASIS, note=None):
+        """Record a cost already incurred outside any request (``CHARGE_BASES``: self-hosted pod time) as
+        one settled row of the bound run, and return the run's snapshot. Never refused (the money is
+        spent); it counts as committed spend, so later reservations are admitted against it. ``note`` is
+        for the caller's own record (the runtime log); the ledger row carries agent and basis."""
+        if self.run_id is None:
+            raise ValueError("No run budget: call start_run(run_id, scope, budget_usd) before charging")
+        if scope != self.run_scope:
+            raise ValueError(f"Run {self.run_id} charges in scope {self.run_scope!r}, not {scope!r}")
+        if basis not in CHARGE_BASES:
+            raise ValueError("Unknown charge basis")
+        amount = units(cost)
+        if amount > 0:
+            with closing(self.connect()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                request_id = str(uuid.uuid4())
+                db.execute("INSERT INTO calls (id,scope,agent,reserved,actual,state,basis,settled,run_id,requested,"
+                           "owner) VALUES (?,?,?,?,?,'settled',?,CURRENT_TIMESTAMP,?,?,?)",
+                           (request_id, scope, agent, amount, amount, basis, self.run_id, amount, self.owner))
+        return self.run_snapshot()
 
     def settle(self, request_id, cost=None, basis="provider_reported_cost"):
         """Settle a request still ``reserved``. ``cost=None`` means uncertain billing
