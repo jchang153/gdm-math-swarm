@@ -333,6 +333,19 @@ def patched_launch(fake, base_url):
     return mock.patch.object(rp, "proxy_base_url", lambda pod_id: base_url)
 
 
+class ProxyStartupTests(unittest.TestCase):
+    def test_proxy_403_while_starting_is_not_a_key_refusal(self):
+        answers = [(403, []), (403, []), (502, []), (200, ["m"])]
+        with mock.patch.object(rp, "served_models", side_effect=lambda *a, **k: answers.pop(0)):
+            ids = rp.wait_for_model("http://x/v1", "k", "m", timeout=1000, sleep=lambda s: None, clock=lambda: 0)
+        self.assertEqual(ids, ["m"])
+
+    def test_vllm_401_is_a_key_refusal(self):
+        with mock.patch.object(rp, "served_models", return_value=(401, [])):
+            with self.assertRaises(rp.HealthTimeout):
+                rp.wait_for_model("http://x/v1", "k", "m", timeout=1000, sleep=lambda s: None, clock=lambda: 0)
+
+
 class LaunchTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

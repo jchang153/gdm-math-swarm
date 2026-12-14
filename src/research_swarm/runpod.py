@@ -726,7 +726,9 @@ def wait_for_model(base_url, api_key, served_model_name, *, timeout=DEFAULT_HEAL
         code, ids = served_models(base_url, api_key, opener=opener)
         if code == 200 and served_model_name in ids:
             return ids
-        if code in (401, 403):
+        # vLLM answers a wrong --api-key with 401. RunPod's HTTP proxy answers 403 (and 404/502) while the pod is
+        # still starting (seen 2026-12-14, seconds after creation), so 403 is "not yet", not a key refusal.
+        if code == 401:
             raise HealthTimeout(f"/v1/models refused the configured API key (HTTP {code})")
         if log and (code, tuple(ids)) != last:
             log(f"waiting for {served_model_name}: /v1/models -> {code if code is not None else 'no answer'}"
