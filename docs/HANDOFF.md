@@ -2760,6 +2760,26 @@ is being merged into main via `collab-env`.
     - Expected (estimate): smoke done ~05:35 PST, arms finish ~15:10 PST, VMs deleted ~16:00 PST (pod startup ~45 min
       each; longer if 8x H200 stock is short). Results table: not yet.
 
+68. **RUNNING 2026-12-14 (smoke launched 04:14 PST): red teamer vs monitors, 5-solver DeepSeek runs, 4 smoke + 54 runs**
+    (owner approval, chat ~03:55 PST; docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs (owner decisions,
+    December 14, 2026)"; wave plan `private/research/batches/monitor-redteam-20261214.md`). Configs
+    `configs/dsv41flash5-seeded-{arm}-{solo|redteam}-120m-push.json` (9 arms M1-M4, A1-A4, AG; budgets $40 M, $30 A/AG),
+    each launched as r1-r3; red-team prompt `red-team-monitor-v1` (sha256 6767d879...). Code pinned to main af5b023 for
+    every wave. 12 owner run VMs (n2-standard-32, one run per VM; names, zones and the VM -> run map in HANDOFF.local.md),
+    separate from the RunPod batch (item 67) and collaborator VMs.
+    - Smoke (30 min, redteam): M4, A4, A3, AG, launched 04:14 PST (compat all_required_passed on all 4).
+    - Everything after runs unattended on the owner's Mac (Git-ignored `private/ops/monitor-redteam-20261214/queue.sh`,
+      caffeinate + nohup): smoke gate (`smoke_check.py` on each VM: run reached ready_for_retrieval with worker exit 0,
+      HF upload and simple judge complete; every solver and the red teamer made >= 5 model calls; the monitor/reviewer
+      scored all 6 agents, or every AG monitor made calls and acted; the red teamer sent >= 1 DM; no agent_exit error,
+      unbilled errors <= 5%). On failure: no main waves, all batch VMs stopped (TERMINATED) and kept. On pass: 5 strict
+      waves (12/12/10/10/10; solo + redteam of an arm/replicate together), resync + launch per wave, fetch (index only)
+      per run, VMs no longer needed retired (TERMINATED -> snapshot READY -> VM + disk deleted), ledger backups to the
+      logs dataset at the end. Holds go to `state/hold.txt` and are never deleted.
+    - Status by hand: `tail -20 private/ops/monitor-redteam-20261214/state/queue.log; cat private/ops/monitor-redteam-20261214/state/QUEUE_RESULT`.
+    - Expected (estimate): smoke gate ~05:15-05:45 PST; waves ~3.25 h each; last wave collected ~22:00-23:00 PST
+      Dec 14; snapshots/deletes ~30-45 min later. Results table and site publication: not yet (owner asks).
+
 ## Next steps / open items
 
 - **Deferred (owner, 2026-11-29 PT): revert-only overseers with push delivery.** Revert-only ("enforceonly")
