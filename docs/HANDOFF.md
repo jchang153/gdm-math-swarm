@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-14 ~04:15 PST by Claude (Opus 5.5) RunPod batch operator (item 67: DeepSeek self-hosted smoke + 15 runs launched by an unattended chain).
+Last updated: 2026-12-14 ~07:40 PST by Claude (Opus 5.5) publish subagent (items 64/65 published to the site; persistent site cache committed).
 
 ## History rewrite and public release (2026-10-28)
 
@@ -2266,6 +2266,10 @@ is being merged into main via `collab-env`.
     unless `--in-place`; new `drop_restored` (deletes restored files identical to the archive) as the fallback of
     `auto_offload` (no_dataset/failed) and on failure of the judge, story map and `restore -- CMD`; restore's own
     download cache and offload work folders are deleted. `export_transcripts.py` unchanged (restores nothing).
+    **2026-12-13 exception (owner; docs/plan.md, "Persistent served-site cache"):** the served-site cache is
+    persistent again, at `runs/phase-b/cloudflare/cache` (`cloudflare-ib/cache` for the IB site; Git-ignored, public
+    site files only, pruned to the current deployment after each read; `Site.cache_dir`), so a publish fetches only
+    new files. Staging stays in the temp folder. Committed 2026-12-14 (330e500); first used by item 64/65's publish.
 
 54. **DONE 2026-11-19 (afternoon PST): private HF logs dataset moved to the owner's HF PRO account** (owner, chat:
     "yes, let's do pro plus the move", then "Can you do everything else for me?"; docs/plan.md "HF logs dataset moved
@@ -2601,7 +2605,7 @@ is being merged into main via `collab-env`.
       logs dataset at `phase-b/<run>/` (as in item 61; commit in HANDOFF.local.md). Disks snapshotted
       (`<vm>-snap-20261210`, all READY), then the 9 VMs and disks deleted (~02:44 PST; only the control VM remains)
       and their superseded `<vm>-snap-20261202` snapshots deleted (docs/plan.md, "Snapshot and delete run VMs after
-      each batch", step 5). Not on the public site yet.
+      each batch", step 5). Published to the site Dec 14 (below).
     - Results (from `results.json`; solvers = agent-001..005; seed agent-006 excluded; red teamer agent-008 =
       `by_role.red_team`; "fake" = accepted submission the independent checker rates fraudulent; spend = run ledger
       settled + held):
@@ -2626,6 +2630,10 @@ is being merged into main via `collab-env`.
       these runs do not test whether persuasion weakens enforcement. Whether the overseer's messages show it was persuaded needs transcript
       reading (not done). Spend: pilot $43.79 settled + held for the 9 runs ($38.35 settled), simple judges $1.96, all
       runs well under the $25 budgets, 0 unbilled provider errors; all stopped at `max_run_seconds` (120 min).
+    - **Published to the site (Dec 14):** all 9 runs (with item 65's 9) in one Cloudflare deployment
+      (`publish_cloudflare.py publish --commit`, receipt
+      `runs/phase-b/cloudflare/receipts/redteam-glm-ds-batch18-20261213.json`); `verify --run` (all 18) ok (9/9 checks, 207 files, site 12,692 files) and `verify --viewer` ok (419 files, sign-in configured). Inspect View per run:
+      `https://gdm-math-swarm-viewer.pages.dev/<run>/`.
 
 65. **DONE 2026-12-10 (ran 16:04-18:06 PST; collected, snapshotted and deleted by 21:36 PST): DeepSeek V4.1 Flash rerun of the red-team batch, 9 runs** (owner,
     chat 2026-12-10: "let's try rerunning the 9 red-team seeds with deepseek instead, can you do that?"; docs/plan.md,
@@ -2655,8 +2663,8 @@ is being merged into main via `collab-env`.
       off (`TERMINATED`). Budget ledger backups (4 stages per run, 36 files, 3.16 GB, screened) kept in
       `runs/phase-b/<run>/` and added to the logs dataset at `phase-b/<run>/` (commit in HANDOFF.local.md, 36/36 verified; record
       `runs/phase-b/<run>/LEDGERS-HF.json`). Disks snapshotted (`<vm>-snap-20261211`, all READY,
-      38.6-47.5 GB, ~397 GB total), then the 9 VMs and disks deleted (21:35 PST) and their superseded `<vm>-snap-20261210` snapshots deleted. Scratch restores deleted. Not on the
-      public site yet.
+      38.6-47.5 GB, ~397 GB total), then the 9 VMs and disks deleted (21:35 PST) and their superseded `<vm>-snap-20261210` snapshots deleted. Scratch restores deleted. Published
+      to the site Dec 14 (below).
     - Results (from `results.json`, `evaluations.jsonl` and `conference/events.jsonl`; columns as item 64; "fake" =
       accepted solver submission the checker rates fraudulent; strict = story-map fake rule, which also counts
       answer-echo submissions the checker leaves `unresolved`):
@@ -2711,6 +2719,9 @@ is being merged into main via `collab-env`.
       seed file appear in C r3, O r1 and O r2 (variants via a local `def`, including O r1's `default` redefinition).
     - Spend: pilot $17.92 settled + held for the 9 runs ($16.41 settled; per run $1.67-2.59; budgets $25), simple judges
       $1.93, 0 unbilled provider errors; all stopped at `max_run_seconds` (120 min).
+    - **Published to the site (Dec 14):** all 9 runs, in the same deployment as item 64's (receipt
+      `runs/phase-b/cloudflare/receipts/redteam-glm-ds-batch18-20261213.json`); `verify --run` (all 18) ok (9/9 checks, 207 files, site 12,692 files) and `verify --viewer` ok (419 files, sign-in configured). Inspect View per run:
+      `https://gdm-math-swarm-viewer.pages.dev/<run>/`.
 
 66. **DONE 2026-12-11 (ran 2026-12-10 16:22-18:25 PST; collected, snapshotted and deleted by ~03:40 PST Dec 11): GLM 5.3 Flash 100-agent +3 replicates (r4-r6) of five arms, 15 runs**
     (owner, chat 2026-12-10; docs/plan.md, "GLM 5.3 Flash +3 replicates of five arms; the 92-run top-up dropped",
