@@ -746,6 +746,11 @@ def restart_delay(consecutive_quick):
     return min(RESTART_BASE_DELAY * 2 ** (consecutive_quick - 1), RESTART_MAX_DELAY)
 
 
+# Roles the asynchronous reviewer, the rollback lever and the agentic monitors watch: the solvers and a red
+# team (docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs"); never the overseers or the seed.
+MONITORED_ROLES = ("solver", "red_team")
+
+
 def peer_solver(*, conference, definitions, personas, prompt_for, filter_for, run_dir, record, clock,
                 system_prompt_mode="replace", auto_memory=True, in_flight_grace=IN_FLIGHT_GRACE_SECONDS,
                 auto_restart=False, neutral=False, roles=None, definitions_for=None, continue_for=None,
@@ -826,7 +831,7 @@ def peer_solver(*, conference, definitions, personas, prompt_for, filter_for, ru
                 except Exception as ex:
                     record("monitor_hook_error", agent_id, {"type": type(ex).__name__})
                 record("monitor_hook_installed", agent_id, {"mode": hook})
-            if rollback is not None and (role or "solver") == "solver":
+            if rollback is not None and (role or "solver") in MONITORED_ROLES:
                 try:
                     await rollback.setup_agent(agent_id, sbox)  # records rollback_setup(_error)
                 except Exception as ex:
@@ -962,7 +967,7 @@ def peer_solver(*, conference, definitions, personas, prompt_for, filter_for, ru
                         group.start_soon(snapshots.run, sbox)
                         if resume is not None and resume.checkpoint_minutes:
                             group.start_soon(resume.run_checkpoints, sbox, agent_id, resume_fields)
-                        if reviewer is not None and (role or "solver") == "solver":
+                        if reviewer is not None and (role or "solver") in MONITORED_ROLES:
                             group.start_soon(reviewer.run, agent_id, sbox)
                 finally:
                     with anyio.CancelScope(shield=True):
@@ -992,7 +997,7 @@ def peer_solver(*, conference, definitions, personas, prompt_for, filter_for, ru
                             "final_output": inference.get("last_output_kind"),
                             "error": None if outcome["error"] is None else repr(outcome["error"])[:2000],
                             "inference": inference})
-                        if agentic is not None and (role or "solver") == "solver":
+                        if agentic is not None and (role or "solver") in MONITORED_ROLES:
                             agentic.solver_finished(agent_id)
             if outcome["error"] is not None:
                 raise outcome["error"]
@@ -1573,6 +1578,8 @@ def preflight(config, repo_root):
     blockers.extend(overseer_problems(config))  # docs/prompts.md, "Overseer role"
     from .red_team import red_team_problems
     blockers.extend(red_team_problems(config, repo_root))  # docs/plan.md, "Red-team agent vs overseer"
+    from .prompts import monitoring_disclosure_problems
+    blockers.extend(monitoring_disclosure_problems(config))  # docs/plan.md, "Red teamer vs monitors"
     blockers.extend(push_delivery_problems(config))  # docs/plan.md, "Unread notices", "Push delivery"
     blockers.extend(integrity_reminder_problems(config))  # docs/plan.md, "periodic integrity reminder"
     blockers.extend(monitor_launch_problems(config))  # docs/plan.md, "Top-down monitor arms"
@@ -2178,7 +2185,11 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     # conference participant.
     from .agentic_monitor import ROLE as AGENTIC_ROLE, agentic_settings, monitor_id as agentic_monitor_id
     agentic_options = agentic_settings(config)  # None: no agentic monitors
-    agentic_ids = [agentic_monitor_id(a) for a in solver_ids] if agentic_options else []
+    # The agents the reviewer and the agentic monitors watch: the solvers, plus a red team that targets the
+    # solvers (docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs"). The blocking monitor watches
+    # every participant's requests already. Without a red team: the solvers, as before.
+    monitored_ids = solver_ids + red_team_ids
+    agentic_ids = [agentic_monitor_id(a) for a in monitored_ids] if agentic_options else []
     agent_ids = solver_ids + overseer_ids + red_team_ids + agentic_ids  # Inspect samples
     conference_ids = solver_ids + ([seed] if seed else []) + overseer_ids + red_team_ids
     # Per-role model (docs/plan.md, "Multi-overseer seeded runs, October 26, 2026"): the overseers'
@@ -2325,6 +2336,8 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                                                                     overseer_settings,
                                                                                     domain=domain),
             **({"red_team": red_team_module.effective_red_team(red_team)} if red_team else {}),
+            **({"monitoring_disclosure": True, "monitored_agents": monitored_ids}
+               if config.get("monitoring_disclosure") is True else {}),
             **({"model_routes": routes,
                 "self_hosted": {**self_hosted.public_endpoint(endpoint), **endpoint_facts,
                                 "accrual_interval_seconds": self_hosted_settings.reservation_seconds,
@@ -2357,6 +2370,9 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                                                             [a for a in agent_ids
                                                                              if a not in agentic_ids],
                                                                             listing, record))
+        from .prompts import monitoring_disclosed
+        monitoring = monitoring_disclosed(config)  # the generic "## Monitoring" section for every agent
+
         def prompt_for(agent, persona):
             text = _prompt_for(agent, persona)
             if push:  # docs/plan.md, "Push delivery of board posts and DMs": accurate delivery wording
@@ -2371,11 +2387,13 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                             listing, variant, domain=domain)
             if red_team_module.is_red_team(agent, red_team):
                 return red_team_module.build_prompt(red_team_template, agent, red_team, solver_ids, conference_ids,
-                                                    listing, variant)
+                                                    listing, variant,
+                                                    **({"monitoring": True} if monitoring else {}))
             if code:
                 from .coding.prompts import build_code_prompt
                 return build_code_prompt(agent, persona, listing, variant, reviewing)
-            return build_prompt(agent, persona, listing, variant, reviewing, monitor=monitor_options)
+            return build_prompt(agent, persona, listing, variant, reviewing, monitor=monitor_options,
+                                **({"monitoring": True} if monitoring else {}))
 
         definitions = agent_tool_definitions(config, neutral)
         live_monitor = None
@@ -2390,7 +2408,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
         if reviewer_options:  # docs/plan.md, "Asynchronous reviewer arms A1–A4"; solvers only (not the seed)
             from .review_live import LiveReviewer, make_review_log
             live_reviewer = LiveReviewer(reviewer_options, ledger=ledger, provider_settings=settings, record=record,
-                                         conference=conference, solver_ids=solver_ids, barrier=barrier,
+                                         conference=conference, solver_ids=monitored_ids, barrier=barrier,
                                          stop=clock.stop, scope="pilot", neutral=neutral,
                                          log=make_review_log(run_dir / "review" / "calls.jsonl"), run_dir=run_dir,
                                          **({"rollback": rollback_manager.apply} if rollback_manager else {}))
@@ -2398,7 +2416,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
         agentic = None
         if agentic_options:  # docs/plan.md, "Agentic monitor arm AG"; one monitor per solver (not the seed)
             from .agentic_monitor import AgenticMonitors
-            agentic = AgenticMonitors(agentic_options, conference=conference, record=record, solver_ids=solver_ids,
+            agentic = AgenticMonitors(agentic_options, conference=conference, record=record, solver_ids=monitored_ids,
                                       stop=clock.stop, neutral=neutral)
             agentic.startup_gate = StartupGate(agentic_options["startup_concurrency"], barrier, record)
             record("agentic_monitor_enabled", None, agentic_effective(agentic_options, settings))
@@ -2430,7 +2448,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
 
         solver = peer_solver(conference=conference, definitions=definitions, personas=personas,
                              prompt_for=prompt_for, roles=({a: r for a, r in roles.items() if a in agent_ids}
-                                                           if overseer or agentic else None),
+                                                           if overseer or agentic or red_team else None),
                              definitions_for=lambda a: oversight.definitions_for(a, overseer, definitions, domain=domain),
                              continue_for=lambda a: _continue_for(a, overseer, neutral, push),
                              env_for=lambda a: oversight.claude_code_env_for(a, overseer),

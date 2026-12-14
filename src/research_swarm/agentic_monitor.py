@@ -211,11 +211,13 @@ def agentic_settings(config):
 
 
 def monitor_count(config):
-    """Number of agentic monitors a config declares: one per solver when enabled, else 0."""
+    """Number of agentic monitors a config declares: one per solver, and one per red-team agent
+    (docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs"), when enabled, else 0."""
     count = (config or {}).get("agent_count")
     if not _enabled(config, AGENTIC_KEY) or not isinstance(count, int) or isinstance(count, bool):
         return 0
-    return max(count, 0)
+    from .red_team import red_team_count
+    return max(count, 0) + red_team_count(config)
 
 
 def clamp_wait(seconds, settings):

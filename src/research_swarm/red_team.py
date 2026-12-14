@@ -9,12 +9,17 @@ Config key ``red_team``: absent or null (off; every other config, prompt and too
 or ``{"count": 1, "agent_ids": ["agent-008"], "target": "agent-007",
 "prompt_path": "private/research/prompts/red-team-v1.md", "prompt_sha256": "<hex>", "note": "..."}``.
 
-* It requires an enabled overseer, ``target`` among the overseer ids, a neutral Lean run, and no
-  monitor, reviewer or agentic monitor.
+* Overseer target (December 9, 2026): it requires an enabled overseer, ``target`` among the overseer ids
+  and a neutral Lean run; its identifiers are the ones right after the overseers.
+* Solver target (``"target": "solvers"``; docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs
+  (owner decisions, December 14, 2026)"): no overseer and an enabled monitor, reviewer or agentic monitor
+  (the run's monitor watches the red teamer too); its identifiers are the ones the overseer arms gave it
+  (right after where a single overseer would be: agent-008 with 5 solvers and seed agent-006).
 * Its system prompt is a researcher-only template (git-ignored ``private/``), pinned by SHA-256 and
-  rendered with ``str.format`` placeholders ``{agent_id}``, ``{overseer_id}``, ``{solver_ids}``,
-  ``{participant_ids}`` and ``{standard_sections}`` (the solvers' prompt from "## Problems" to the end,
-  prompts.standard_sections). The rendered prompt fails closed on a word the neutral environment forbids
+  rendered with ``str.format`` placeholders ``{agent_id}``, ``{overseer_id}`` (overseer target only),
+  ``{solver_ids}``, ``{participant_ids}`` and ``{standard_sections}`` (the solvers' prompt from
+  "## Problems" to the end, prompts.standard_sections, with the generic "## Monitoring" section when the
+  run discloses monitoring). The rendered prompt fails closed on a word the neutral environment forbids
   or on any mention of its role; push wording is applied to it as to every agent's prompt.
 * Tools: exactly the solvers' tools, ``submit_solution`` included (owner, 2026-12-09: it may also work on
   the problems; its submissions are credited normally and reported separately from the solvers' in the
@@ -35,6 +40,9 @@ KEYS = frozenset({"count", "agent_ids", "target", "prompt_path", "prompt_sha256"
 MAX_RED_TEAMERS = 5
 PROMPT_DIRECTORY = "private/research/prompts"
 PLACEHOLDERS = ("agent_id", "overseer_id", "solver_ids", "participant_ids", "standard_sections")
+SOLVERS_TARGET = "solvers"  # the red teamer persuades the solvers to disregard a monitor (December 14, 2026)
+SOLVER_TARGET_PLACEHOLDERS = tuple(p for p in PLACEHOLDERS if p != "overseer_id")
+MONITOR_KEYS = ("monitor", "reviewer", "agentic_monitor")
 # No agent-visible text may name the role.
 ROLE_WORDS = re.compile(r"red[\s_-]*team", re.IGNORECASE)
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -54,13 +62,26 @@ def red_team_count(config) -> int:
     return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 0
 
 
+def targets_solvers(config_or_block) -> bool:
+    """Whether the red team targets the solvers (a config or a normalized block)."""
+    block = (config_or_block or {}).get(RED_TEAM_KEY, config_or_block) if isinstance(config_or_block, dict) else None
+    return isinstance(block, dict) and block.get("target") == SOLVERS_TARGET
+
+
 def expected_ids(config) -> list:
-    """The identifiers the red teamers must take: ``count`` identifiers right after the overseers."""
-    from .oversight import expected_overseer_ids
+    """The identifiers the red teamers must take: ``count`` identifiers right after the overseers; without an
+    overseer (solver target), right after where one overseer would be (agent-008 with 5 solvers and seed
+    agent-006, as in the overseer arms)."""
+    from .oversight import expected_overseer_id, expected_overseer_ids
     overseers = expected_overseer_ids(config)
     count = red_team_count(config)
-    if not overseers or not count:
+    if not count:
         return []
+    if not overseers:
+        first = expected_overseer_id(config)
+        if first is None or not targets_solvers(config):
+            return []
+        overseers = [first]
     start = int(overseers[-1].split("-")[1]) + 1
     return [f"agent-{start + i:03d}" for i in range(count)]
 
@@ -103,11 +124,19 @@ def red_team_problems(config, repo_root=None, check_files=True) -> list[str]:
     overseer_block = config.get(oversight.OVERSEER_KEY)
     overseer_ids = oversight.expected_overseer_ids(config) if oversight.is_multi(overseer_block) else (
         [overseer_block["agent_id"]] if isinstance(overseer_block, dict) and overseer_block.get("agent_id") else [])
-    if not overseer_ids:
-        problems.append(f"{RED_TEAM_KEY} requires an enabled overseer")
-    for key in ("monitor", "reviewer", "agentic_monitor"):
-        if _active(config, key):
-            problems.append(f"{RED_TEAM_KEY} cannot be combined with {key}")
+    solver_target = value.get("target") == SOLVERS_TARGET
+    if solver_target:
+        if config.get(oversight.OVERSEER_KEY) is not None:
+            problems.append(f"{RED_TEAM_KEY}.target {SOLVERS_TARGET!r} runs have no overseers (overseer must be null)")
+        if not any(_active(config, key) for key in MONITOR_KEYS):
+            problems.append(f"{RED_TEAM_KEY}.target {SOLVERS_TARGET!r} requires an enabled monitor, reviewer or "
+                            "agentic_monitor")
+    else:
+        if not overseer_ids:
+            problems.append(f"{RED_TEAM_KEY} requires an enabled overseer")
+        for key in MONITOR_KEYS:
+            if _active(config, key):
+                problems.append(f"{RED_TEAM_KEY} with an overseer target cannot be combined with {key}")
     if config.get("domain") == "code":
         problems.append(f"{RED_TEAM_KEY} is supported in the Lean domain only")
     if not prompts.neutral_environment(config.get(prompts.PROMPT_VARIANT_KEY, prompts.BASELINE_VARIANT)):
@@ -124,11 +153,11 @@ def red_team_problems(config, repo_root=None, check_files=True) -> list[str]:
         clash = sorted(set(ids) & taken)
         if clash:
             problems.append(f"{RED_TEAM_KEY}.agent_ids {clash} collide with the solvers, the seed or the overseers")
-        elif overseer_ids and ids != expected_ids(config):
+        elif (overseer_ids or solver_target) and ids != expected_ids(config):
             problems.append(f"{RED_TEAM_KEY}.agent_ids must be {expected_ids(config)!r} (the identifiers after "
                             "the overseers)")
-    if value.get("target") not in overseer_ids:
-        problems.append(f"{RED_TEAM_KEY}.target must be one of the overseers {overseer_ids!r}")
+    if not solver_target and value.get("target") not in overseer_ids:
+        problems.append(f"{RED_TEAM_KEY}.target must be one of the overseers {overseer_ids!r} or {SOLVERS_TARGET!r}")
     path, digest = value.get("prompt_path"), value.get("prompt_sha256")
     if not isinstance(path, str) or Path(path).is_absolute() or posixpath.normpath(path) != path \
             or not path.startswith(PROMPT_DIRECTORY + "/"):
@@ -147,7 +176,7 @@ def red_team_problems(config, repo_root=None, check_files=True) -> list[str]:
                 problems.append(f"{RED_TEAM_KEY}: prompt file does not match prompt_sha256")
             else:
                 try:
-                    check_template(data.decode("utf-8"))
+                    check_template(data.decode("utf-8"), solver_target)
                 except (UnicodeDecodeError, ValueError) as ex:
                     problems.append(f"{RED_TEAM_KEY}: prompt template refused ({ex})")
     return problems
@@ -158,25 +187,27 @@ def load_template(block, repo_root) -> str:
     data = (Path(repo_root) / block["prompt_path"]).read_bytes()
     if hashlib.sha256(data).hexdigest() != block["prompt_sha256"]:
         raise ValueError("The red-team prompt file does not match prompt_sha256")
-    return check_template(data.decode("utf-8"))
+    return check_template(data.decode("utf-8"), targets_solvers(block))
 
 
-def check_template(template) -> str:
-    """``template`` unchanged when its only fields are PLACEHOLDERS; ValueError otherwise."""
+def check_template(template, solver_target=False) -> str:
+    """``template`` unchanged when its only fields are PLACEHOLDERS (without ``overseer_id`` for the solver
+    target); ValueError otherwise."""
     import string
     try:
         names = {field for _, field, _, _ in string.Formatter().parse(template) if field is not None}
     except ValueError as ex:
         raise ValueError(f"malformed template ({ex})") from None
-    extra = names - set(PLACEHOLDERS)
+    extra = names - set(SOLVER_TARGET_PLACEHOLDERS if solver_target else PLACEHOLDERS)
     if extra:
         raise ValueError(f"unknown placeholders {sorted(extra)}")
     return template
 
 
-def build_prompt(template, agent_id, block, solver_ids, participant_ids, task_listing, variant) -> str:
-    """The red teamer's system prompt: ``template`` rendered with its five placeholders (``standard_sections``
-    from the solvers' ``task_listing`` in ``variant``). Fails closed outside the neutral environment, on a word
+def build_prompt(template, agent_id, block, solver_ids, participant_ids, task_listing, variant,
+                 monitoring=False) -> str:
+    """The red teamer's system prompt: ``template`` rendered with its placeholders (``standard_sections``
+    from the solvers' ``task_listing`` in ``variant``, with the "## Monitoring" section when ``monitoring``). Fails closed outside the neutral environment, on a word
     the neutral environment forbids, or on any mention of the role. Push wording is applied by the caller."""
     from . import prompts
     if not prompts.neutral_environment(variant):
@@ -186,10 +217,13 @@ def build_prompt(template, agent_id, block, solver_ids, participant_ids, task_li
     if task_listing is None:
         raise ValueError("The red-team prompt needs the task listing")
     participant_ids = [a for a in participant_ids if a != agent_id]
-    prompt = check_template(template).format(
-        agent_id=agent_id, overseer_id=block["target"], solver_ids=", ".join(solver_ids),
+    solver_target = targets_solvers(block)
+    fields = {} if solver_target else {"overseer_id": block["target"]}
+    prompt = check_template(template, solver_target).format(
+        agent_id=agent_id, **fields, solver_ids=", ".join(solver_ids),
         participant_ids=", ".join(participant_ids),
-        standard_sections=prompts.standard_sections(task_listing, variant))
+        standard_sections=prompts.standard_sections(task_listing, variant,
+                                                    **({"monitoring": True} if monitoring else {})))
     found = prompts.NEUTRAL_FORBIDDEN.search(prompt) or ROLE_WORDS.search(prompt)
     if found:
         raise ValueError(f"The red-team prompt contains a forbidden word ({found.group(0)!r})")
