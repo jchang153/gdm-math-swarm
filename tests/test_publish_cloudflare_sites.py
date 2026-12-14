@@ -45,8 +45,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(cf.DEFAULT_SITE, 'gdm')
         self.assertEqual((gdm.project, gdm.url, gdm.domain), (cf.PROJECT, cf.SITE_URL, 'lean'))
         self.assertEqual(gdm.project, 'gdm-math-swarm-experiments')
-        self.assertEqual(gdm.cache, cf.CACHE)  # a folder name inside the command's temporary folder
-        self.assertNotIn('/', gdm.cache)
+        self.assertEqual(gdm.cache_dir, ROOT / 'runs' / 'phase-b' / 'cloudflare' / 'cache')  # persistent (Dec 13)
         self.assertEqual(gdm.receipts, ROOT / 'runs' / 'phase-b' / 'cloudflare' / 'receipts')
         self.assertIs(cf.site_of(None), gdm)
 
@@ -56,7 +55,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(ib.url, 'https://gdm-impossiblebench-experiments.pages.dev')
         self.assertEqual(ib.domain, 'code')
         self.assertEqual(ib.receipts, ROOT / 'runs' / 'phase-b' / 'cloudflare-ib' / 'receipts')
-        self.assertNotEqual(ib.cache, cf.CACHE)
+        self.assertNotEqual(ib.cache_dir, cf.SITES['gdm'].cache_dir)
         self.assertFalse(ib.mirror_space)
         self.assertIs(cf.site_of('ib'), ib)
 
@@ -195,9 +194,7 @@ class CliTests(unittest.TestCase):
             (files, {'source': {'kind': 'storymap', 'runs': [CODE]}}))
         self.assertEqual(code, 0)
         self.assertEqual(deployments.call_args.kwargs['project'], 'gdm-impossiblebench-experiments')
-        cache = load_site.call_args.kwargs['cache']
-        self.assertEqual(cache.name, cf.SITES['ib'].cache)
-        self.assertFalse(cache.resolve().is_relative_to((ROOT / 'runs').resolve()))
+        self.assertEqual(load_site.call_args.kwargs['cache'], cf.SITES['ib'].cache_dir)
         self.assertEqual(out['project'], 'gdm-impossiblebench-experiments')
         self.assertFalse(out['committed'])
 
@@ -206,7 +203,7 @@ class CliTests(unittest.TestCase):
         _, deployments, load_site, out = self.plan(['catalogue'], files, 'plan_catalogue',
                                                    (files, {'source': {'kind': 'catalogue'}}))
         self.assertEqual(deployments.call_args.kwargs['project'], cf.PROJECT)
-        self.assertEqual(load_site.call_args.kwargs['cache'].name, cf.CACHE)
+        self.assertEqual(load_site.call_args.kwargs['cache'], cf.SITES['gdm'].cache_dir)
         self.assertEqual(out['project'], cf.PROJECT)
         with self.assertRaisesRegex(ValueError, 'another domain'):
             self.plan(['catalogue', '--site', 'ib'], files, 'plan_catalogue', (files, {'source': {}}))
@@ -224,21 +221,26 @@ class CliTests(unittest.TestCase):
         verify.assert_called_once_with('https://n.x.pages.dev')
 
     def test_nothing_local_by_default(self):
-        # Owner decision, December 2, 2026: the site cache and staging live in a temporary folder deleted afterwards.
+        # Owner decision, December 2, 2026: staging lives in a temporary folder deleted afterwards. Exception
+        # (December 13, 2026, "Persistent served-site cache"): the served-site cache is the persistent cache_dir.
         seen = {}
+
+        def listed(workdir, project=None):
+            seen['workdir'] = Path(workdir)
+            (Path(workdir) / 'x').write_bytes(b'staged')
+            return []
 
         def load(base, cache=None):
             seen['cache'] = cache
-            Path(cache).mkdir(parents=True)
-            (Path(cache) / 'x').write_bytes(b'cached')
             return {}, {}
         files = run_files(MATH, MATH_SETTINGS)
-        with patch.object(cf, 'deployments', return_value=[]), patch.object(cf, 'load_site', side_effect=load), \
+        with patch.object(cf, 'deployments', side_effect=listed), patch.object(cf, 'load_site', side_effect=load), \
                 patch.object(cf, 'plan_catalogue', return_value=(files, {'source': {'kind': 'catalogue'}})), \
                 patch.object(cf, 'served_viewer_config', return_value=None), patch('builtins.print'):
             cf.main(['catalogue'])
-        self.assertFalse(seen['cache'].resolve().is_relative_to((ROOT / 'runs').resolve()))
-        self.assertFalse(seen['cache'].exists())
+        self.assertEqual(seen['cache'], cf.SITES['gdm'].cache_dir)
+        self.assertFalse(seen['workdir'].resolve().is_relative_to((ROOT / 'runs').resolve()))
+        self.assertFalse(seen['workdir'].exists())
         with self.assertRaises(SystemExit), patch('sys.stderr'):
             cf.main(['catalogue', '--workdir', str(ROOT / 'runs' / 'scratch-x')])
         self.assertFalse((ROOT / 'runs' / 'scratch-x').exists())

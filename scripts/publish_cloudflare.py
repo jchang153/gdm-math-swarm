@@ -108,9 +108,12 @@ Wrangler runs with the operator's own login, from a clean working directory (nev
 .env it must not see). Nothing here reads or prints a credential, changes visibility or adds a spending step.
 
 Nothing local by default (owner decision, December 2, 2026: "I don't want to store them locally, EVER, if it's not
-needed"; docs/plan.md): the served-site cache, staging, restored runs and built bundles live in one temporary
-folder under the system temp directory that is deleted when the command ends, success or failure; never under
-runs/ (``--workdir`` there is refused). Only the small receipts stay (runs/phase-b/cloudflare*/receipts/).
+needed"; docs/plan.md): staging, restored runs and built bundles live in one temporary folder under the system
+temp directory that is deleted when the command ends, success or failure; never under runs/ (``--workdir`` there
+is refused). Exception (owner decision, December 13, 2026, "Persistent served-site cache"): the content-addressed
+served-site cache persists in runs/phase-b/cloudflare*/cache/ (Git-ignored, public site files only, pruned to the
+current deployment after each read), so a publish downloads only files it has not seen instead of the whole site
+(~10 GB: 17 s from the cache vs ~1.5 h over a slow link). Receipts stay in runs/phase-b/cloudflare*/receipts/.
 """
 import argparse
 import base64
@@ -169,16 +172,16 @@ HF_ONLY = frozenset({'.gitattributes', 'README.md', dataset_logs.SIGNIN_FILE})
 # Pages special files: code or routing that must never come from a run bundle or the Space.
 PAGES_SPECIAL = frozenset({'_worker.js', '_headers', '_redirects', '_routes.json'})
 WRANGLER = os.environ.get('WRANGLER', 'npx --yes wrangler@4.154.0')
-# The served-site cache: a folder of this name inside each command's temporary folder, deleted with it (owner
-# decision, December 2, 2026; it was runs/phase-b/cloudflare*/cache, 6.8 GB, until then).
-CACHE = 'site-cache'
+# The served-site cache folder name. Persistent beside each site's receipts (runs/phase-b/cloudflare*/cache;
+# owner decision, December 13, 2026, reverting the December 2 temporary-folder rule for this cache only).
+CACHE = 'cache'
 SHIM_FILE = Path(__file__).resolve().parent / 'cf_site' / 'private-logs.js'
 
 
 class Site(NamedTuple):
     """One public Cloudflare Pages library: its project, the run domain it accepts, the module with its catalogue
     texts (catalogue_intro.py style), where its receipts live and the name of its content-addressed file cache
-    (a folder inside the command's temporary folder)."""
+    (a persistent folder beside the receipts, ``cache_dir``)."""
     key: str
     project: str
     domain: str
@@ -191,13 +194,17 @@ class Site(NamedTuple):
     def url(self):
         return f'https://{self.project}.pages.dev'
 
+    @property
+    def cache_dir(self):
+        return self.receipts.parent / self.cache
+
 
 # Owner decision, November 3, 2026: the ImpossibleBench (coding) runs get their own site, never the math one.
 SITES = {
     'gdm': Site('gdm', PROJECT, 'lean', 'catalogue_intro', ROOT / 'runs' / 'phase-b' / 'cloudflare' / 'receipts',
                 CACHE, mirror_space=True),
     'ib': Site('ib', 'gdm-impossiblebench-experiments', 'code', 'catalogue_intro_ib',
-               ROOT / 'runs' / 'phase-b' / 'cloudflare-ib' / 'receipts', CACHE + '-ib'),
+               ROOT / 'runs' / 'phase-b' / 'cloudflare-ib' / 'receipts', CACHE),
 }
 DEFAULT_SITE = 'gdm'
 DOMAIN_KEY = 'domain'
@@ -799,8 +806,9 @@ def file_url(base, name):
 
 def load_site(base, getter=fetch, cache=None):
     """(manifest, {name: bytes}) of the deployment at ``base``; ({}, {}) for an empty project. Every file is
-    checked against the manifest's SHA-256 (from the content-addressed ``cache`` folder when given: a temporary
-    folder, never under runs/)."""
+    checked against the manifest's SHA-256 (from the content-addressed ``cache`` folder when given: the site's
+    persistent cache, runs/phase-b/cloudflare*/cache). After a full read the cache is pruned to the files of this
+    deployment, so it never grows past one copy of the served site."""
     if not base:
         return {}, {}
     status, _, data = getter(file_url(base, SITE_MANIFEST))
@@ -822,6 +830,11 @@ def load_site(base, getter=fetch, cache=None):
                 cached.parent.mkdir(parents=True, exist_ok=True)
                 cached.write_bytes(data)
         files[name] = data
+    if cache is not None and cache.is_dir():
+        keep = {record['sha256'] for record in manifest['files'].values()}
+        for path in cache.glob('*/*'):
+            if path.is_file() and path.name not in keep:
+                path.unlink()
     return manifest, files
 
 
@@ -2123,7 +2136,7 @@ def main(argv=None):
         workdir.mkdir(parents=True, exist_ok=True)
         current = deployments(workdir, project=site.project)
         base = current[0] if current else None
-        base_manifest, served = load_site(base['url'] if base else None, cache=Path(tmp) / site.cache)
+        base_manifest, served = load_site(base['url'] if base else None, cache=site.cache_dir)
         base_files = unpack_site(served)  # plans see every file; finish packs again
         # Peak memory (November 7, 2026): the served packs are dropped once unpacked; the summary compares by the
         # manifest's digests (load_site checked every served file against them).

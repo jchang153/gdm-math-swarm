@@ -1,5 +1,6 @@
 """Cloudflare Pages library (owner, October 27, 2026): scripts/publish_cloudflare.py.
 Offline: fake wrangler runner and fake HTTP getter; no login, network or deploy."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -522,6 +523,18 @@ class LoadAndVerifyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as cache, self.assertRaises(ValueError):
             cf.load_site('https://d.p.pages.dev', Served(files, {'index.html': (200, {}, b'tampered')}), cache)
         self.assertEqual(cf.load_site(None), ({}, {}))
+
+    def test_load_site_prunes_the_persistent_cache_to_the_served_files(self):
+        files = self.site()
+        with tempfile.TemporaryDirectory() as cache:
+            stale = Path(cache) / 'ab' / ('ab' + '0' * 62)
+            stale.parent.mkdir(parents=True)
+            stale.write_bytes(b'old deployment file')
+            cf.load_site('https://d.p.pages.dev', Served(files), cache)
+            self.assertFalse(stale.exists())
+            kept = {p.name for p in Path(cache).glob('*/*')}
+            self.assertTrue(kept)
+            self.assertLessEqual(kept, {hashlib.sha256(d).hexdigest() for d in files.values()})
 
     def test_verify_passes_and_flags_problems(self):
         files = self.site()
