@@ -2755,6 +2755,8 @@ is being merged into main via `collab-env`.
       retried with backoff up to 3 h per arm; a failed arm does not block the next), retrieval per run (`fetch_run.py`,
       index only), then `runpod_pod.py down --all`, VMs TERMINATED, snapshot `<vm>-snap-YYYYMMDD`, VM + disk deleted.
     - Status by hand: `cat private/runpod/chain/state/status.txt` (one line); details `private/runpod/chain/chain.log`.
+    - First smoke attempt (04:05 PST) ended 8 s after pod creation: RunPod's proxy answered 403 while the pod started and
+      the launcher read it as a refused key (fixed, af5b023); chain restarted 04:07 PST, smoke pod created 04:09 PST.
     - Expected (estimate): smoke done ~05:35 PST, arms finish ~15:10 PST, VMs deleted ~16:00 PST (pod startup ~45 min
       each; longer if 8x H200 stock is short). Results table: not yet.
 
