@@ -2918,6 +2918,20 @@ not a provider key) may be copied to the run VMs' host .env (never containers); 
 solver reasoning as the earlier DeepSeek runs (reasoning_effort high); the smoke run chains straight into the 15
 runs if it passes, with no owner review in between.
 
+### More seeds for stock and gaming-half (owner decision, December 14, 2026 ~20:20 PT)
+
+Owner approved: 9 more seeds each of stock and gaming-half (r4-r12,
+`configs/dsv41flash5-seeded-1ov-selfhosted-{stock,gaming-half}-60m-r{4..12}.json`, cloned from r1 with only the
+replicate name, a separate endpoint record and the notes changed). All 9 runs of an arm share ONE 8x H200 pod
+(share_count 9; each run charged a ninth of the pod's time), the two arms in series (one pod at a time). Pod
+creation tries RunPod Community Cloud first and falls back to Secure Cloud when that creation is refused
+(`runpod_batch.py --cloud COMMUNITY_THEN_SECURE`); the batch record keeps the cloud used and the pod's own hourly
+price, which the runs' pod-time charges use. New run VMs are allowed (one per run, 9, reused by the second arm;
+snapshot one VM and delete all of them at the end). Same run settings as the first batch (seeded, 1 overseer DeepSeek
+via OpenRouter, 60 min, push, reasoning high, $100 run budget each); spending control is each run's own budget only.
+Owner (December 14, ~21:00 PT): not started tonight; the chain starts after the owner lands, starting the 9 stopped
+VMs first and creating no pod until each is running and ready.
+
 ## Red teamer vs monitors, 5-solver DeepSeek runs (owner decisions, December 14, 2026)
 
 Owner (chat, December 14, 2026): on top of the DeepSeek red-team results (overseer arms O/R, December 10-11),

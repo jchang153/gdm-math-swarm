@@ -25,6 +25,13 @@ Per arm (``run_arm``):
      RunPod's ``stopAt`` is the server-side backstop) and confirm TERMINATED;
   7. charge each run's tail of pod time, to the same stop time, on its VM
      (``scripts/runpod_pod.py charge-tail``; research_swarm.self_hosted.charge_after_run).
+Owner (December 14, ~20:20 PT; docs/plan.md, "More seeds for stock and gaming-half"): 9 more seeds (r4-r12) of
+stock and gaming-half, 9 runs per pod, ``--cloud COMMUNITY_THEN_SECURE``: the pod is created on RunPod's Community
+Cloud (any data centre with stock) and, if that creation is refused, on Secure Cloud. The batch record keeps the
+cloud used and the pod's own hourly price (``cost_per_hr_usd``, which every run's pod-time charge uses).
+Speed check (``--metrics-minutes``): for the first minutes after the runs launch the runner logs vLLM's /metrics
+(requests running/waiting, generation tokens/s) once a minute, and a WARN line when more than
+``METRICS_WAIT_WARN`` requests wait for ``METRICS_WARN_MINUTES`` consecutive samples (no automatic action).
 The batch record (Git-ignored, ``private/runpod/batches/``) lists pods, runs, VMs, charges and the pod
 cost; the share of a run that never launched is reported as unattributed pod cost.
 
@@ -32,9 +39,10 @@ Nothing is provisioned: the VMs must already exist with code, images, .env and t
 (private/docs/gcp-vm.md). Spending control is each run's own budget (AGENTS.md); no other cap exists.
 
 Usage:
-    runpod_batch.py dry-run [--smoke] [--arms gaming,stock] [--max-concurrent-pods N]
+    runpod_batch.py dry-run [--smoke] [--arms gaming,stock] [--reps N --first-rep K] [--max-concurrent-pods N]
         (prints the schedule and the estimated time and cost; no network call)
-    runpod_batch.py run --assign private/runpod/assign.txt [--smoke] [--arms ...] [--max-concurrent-pods N]
+    runpod_batch.py run --assign private/runpod/assign.txt [--smoke] [--arms ...] [--reps N --first-rep K]
+        [--cloud SECURE|COMMUNITY|COMMUNITY_THEN_SECURE] [--metrics-minutes M] [--max-concurrent-pods N]
         (PAID: pods and runs; only with the owner's go-ahead)
 Assignment file (private; VM names stay out of tracked files): one line per run, ``CONFIG_NAME VM [ZONE]``
 (zone defaults to $GDM_GCP_ZONE). gcloud comes from $GCLOUD (default ``gcloud``), the project from
@@ -83,6 +91,10 @@ EST_PREP_MIN = 10             # record copy, route freeze, compatibility check, 
 EST_END_MIN = 8               # stop grace, run-end detection (poll), teardown
 EST_OVERSEER_USD = 3.0        # per run: one DeepSeek V4.1 Flash overseer on OpenRouter (deepinfra/fp8)
 POLL_SECONDS = 60
+DEFAULT_CLOUD = "SECURE"
+METRICS_INTERVAL_SECONDS = 60
+METRICS_WAIT_WARN = 20        # requests waiting in vLLM's queue ...
+METRICS_WARN_MINUTES = 5      # ... for this many consecutive samples -> one WARN line per streak
 DEADLINE_MARGIN_SECONDS = 1800
 REPO_DIR = "~/gdm-math-swarm"
 
@@ -151,9 +163,9 @@ def load_config(name, root=ROOT):
     return json.loads((Path(root) / "configs" / f"{name}.json").read_text())
 
 
-def plan_jobs(arms=None, reps=DEFAULT_REPS, smoke=False, root=ROOT):
-    """Jobs (one pod each) with their run configs; checks that an arm's configs share one endpoint record
-    and serve the arm's preset."""
+def plan_jobs(arms=None, reps=DEFAULT_REPS, smoke=False, root=ROOT, first_rep=1):
+    """Jobs (one pod each) with their run configs r``first_rep`` .. r``first_rep + reps - 1``; checks that an
+    arm's configs share one endpoint record and serve the arm's preset."""
     if smoke:
         pairs = [("smoke", SMOKE_PRESET, [SMOKE_CONFIG])]
     else:
@@ -161,7 +173,7 @@ def plan_jobs(arms=None, reps=DEFAULT_REPS, smoke=False, root=ROOT):
         unknown = [a for a in arms if a not in ARMS]
         if unknown:
             raise SystemExit(f"unknown arms {unknown}; known: {list(ARMS)}")
-        pairs = [(a, ARMS[a], [RUN_CONFIG.format(arm=a, rep=r) for r in range(1, reps + 1)]) for a in arms]
+        pairs = [(a, ARMS[a], [RUN_CONFIG.format(arm=a, rep=r) for r in range(first_rep, first_rep + reps)]) for a in arms]
     jobs = []
     for arm, preset, names in pairs:
         cfgs = [load_config(n, root) for n in names]
@@ -183,13 +195,14 @@ def plan_jobs(arms=None, reps=DEFAULT_REPS, smoke=False, root=ROOT):
     return jobs
 
 
-def pod_spec(job, health_timeout=rp.DEFAULT_HEALTH_TIMEOUT, extra_seconds=0):
-    """8x H200 Secure, no network volume: parallel download onto a container disk sized for the weights.
-    ``extra_seconds``: time the pod may wait for its VMs after it is healthy (``--vms-ready-file``)."""
+def pod_spec(job, health_timeout=rp.DEFAULT_HEALTH_TIMEOUT, extra_seconds=0, cloud="SECURE"):
+    """8x H200 on ``cloud`` (SECURE or COMMUNITY), no network volume: parallel download onto a container disk
+    sized for the weights. ``extra_seconds``: time the pod may wait for its VMs after it is healthy
+    (``--vms-ready-file``)."""
     preset = rp.PRESETS[job.preset]
     hours = (health_timeout + job.deadline_seconds + extra_seconds) / 3600 + 0.5  # server-side stopAt backstop
     return rp.PodSpec.from_preset(job.preset, disk_gb=rp.no_volume_disk_gb(preset.size_gb), predownload=True,
-                                  max_hours=max(rp.DEFAULT_MAX_HOURS, round(hours, 2)))
+                                  max_hours=max(rp.DEFAULT_MAX_HOURS, round(hours, 2)), cloud=cloud)
 
 
 def schedule(jobs, max_pods=DEFAULT_MAX_PODS, rate=DEFAULT_POD_RATE, start=None, startup_min=EST_STARTUP_MIN,
@@ -310,7 +323,8 @@ class Gcloud:
 class BatchRunner:
     def __init__(self, jobs, assignment, *, remote, client, vllm_key, record_path, log=print,
                  poll_seconds=POLL_SECONDS, health_timeout=rp.DEFAULT_HEALTH_TIMEOUT, clock=time.time,
-                 sleep=time.sleep, launch=rp.launch, repo_root=ROOT, vm_wait_seconds=0, vms_ready_file=None):
+                 sleep=time.sleep, launch=rp.launch, repo_root=ROOT, vm_wait_seconds=0, vms_ready_file=None,
+                 cloud=DEFAULT_CLOUD, metrics_minutes=0, metrics_reader=None):
         self.jobs = jobs
         self.assignment = assignment
         self.remote = remote
@@ -329,6 +343,12 @@ class BatchRunner:
         # VMs restarted; the VMs are checked once this file exists (the operator's chain creates it), waiting up to
         # ``vm_wait_seconds`` after the pod is healthy.
         self.vms_ready_file = Path(vms_ready_file) if vms_ready_file else None
+        if cloud not in rp.CLOUD_ORDERS:
+            raise SystemExit(f"unknown cloud {cloud!r}; known: {list(rp.CLOUD_ORDERS)}")
+        self.cloud = cloud
+        self.metrics_minutes = float(metrics_minutes or 0)
+        self.metrics_reader = metrics_reader or rp.read_vllm_metrics
+        self.metrics_summaries = {}
         self.sessions = {}
         self.keyed_vms = set()
         self.stop_requested = threading.Event()
@@ -459,6 +479,7 @@ class BatchRunner:
         if self.stop_requested.is_set():
             return False
         spec = pod_spec(job, self.health_timeout, self.vm_wait_seconds if early else 0)
+        clouds = rp.CLOUD_ORDERS[self.cloud]
         local = self.repo_root / job.endpoint_file
         session = rp.PodSession(self.client, mode="terminate", log=lambda m: self.say(job, m), install_signals=False)
         with self._lock:
@@ -466,12 +487,11 @@ class BatchRunner:
         launched, failure = [], None
         with session:
             try:
-                self.note(job, state="pod_starting", disk_gb=spec.disk_gb, stop_at_hours=spec.max_hours)
-                record = self.launch(self.client, spec, self.vllm_key, local, session=session,
-                                     health_timeout=self.health_timeout, log=lambda m: self.say(job, m),
-                                     share_count=len(job.configs), share_runs=job.configs)
+                self.note(job, state="pod_starting", disk_gb=spec.disk_gb, stop_at_hours=spec.max_hours,
+                          cloud_order=list(clouds))
+                record, spec = self.create_pod(job, spec, clouds, local, session)
                 self.note(job, state="pod_healthy", pod_id=record["pod_id"], started_at=record["started_at"],
-                          healthy_utc=utc().isoformat(timespec="seconds"),
+                          healthy_utc=utc().isoformat(timespec="seconds"), cloud=spec.cloud,
                           cost_per_hr_usd=record["cost_per_hr_usd"], share_count=record["share_count"],
                           data_center_id=record.get("data_center_id"))
                 if early:
@@ -490,7 +510,14 @@ class BatchRunner:
                 self.note(job, state="runs_launched" if launched else "no_run_launched")
                 self.say(job, f"launched {len(launched)}/{len(job.configs)} runs")
                 if launched:
-                    self.note(job, wait_outcome=self.wait(job, launched, record["pod_id"]))
+                    sampler = self.start_metrics(job, record["base_url"])
+                    try:
+                        self.note(job, wait_outcome=self.wait(job, launched, record["pod_id"]))
+                    finally:
+                        if sampler is not None:
+                            sampler[0].set()
+                            sampler[1].join(timeout=120)
+                            self.note(job, metrics=self.metrics_summaries.get(job.arm))
             except Exception as error:  # the pod still goes down and launched runs still get their tails
                 failure = error
                 self.note(job, error=f"{type(error).__name__}: {error}"[:500])
@@ -521,6 +548,78 @@ class BatchRunner:
         if failure is not None:
             raise failure
         return bool(launched)
+
+    def create_pod(self, job, spec, clouds, local, session):
+        """(endpoint record, spec used): try each cloud in order; a refused creation (no pod made, e.g. no 8x H200
+        stock) moves on to the next cloud. A pod that was created and then failed is not retried elsewhere."""
+        attempts = []
+        for i, cloud in enumerate(clouds):
+            spec = rp.with_overrides(spec, cloud=cloud)
+            try:
+                record = self.launch(self.client, spec, self.vllm_key, local, session=session,
+                                     health_timeout=self.health_timeout, log=lambda m: self.say(job, m),
+                                     share_count=len(job.configs), share_runs=job.configs)
+            except Exception as error:
+                attempts.append({"cloud": cloud, "error": f"{type(error).__name__}: {error}"[:300]})
+                self.note(job, cloud_attempts=attempts)
+                if session.pod_id is not None or i + 1 >= len(clouds) or self.stop_requested.is_set():
+                    raise
+                self.say(job, f"{cloud} pod creation refused ({type(error).__name__}: {str(error)[:200]}); "
+                              f"trying {clouds[i + 1]}")
+                continue
+            attempts.append({"cloud": cloud, "pod_id": record["pod_id"], "cost_per_hr_usd": record["cost_per_hr_usd"]})
+            self.note(job, cloud_attempts=attempts)
+            self.say(job, f"pod {record['pod_id']} on {cloud} at ${record['cost_per_hr_usd']}/h "
+                          f"(data centre {record.get('data_center_id')})")
+            return record, spec
+        raise RuntimeError("no cloud to try")
+
+    # -- speed check -----------------------------------------------------------------------------
+    def start_metrics(self, job, base_url):
+        """(stop event, thread) sampling vLLM /metrics for ``metrics_minutes`` after the runs launch; None if off."""
+        if self.metrics_minutes <= 0:
+            return None
+        stop = threading.Event()
+        thread = threading.Thread(target=self.sample_metrics, args=(job, base_url, stop), daemon=True)
+        thread.start()
+        return stop, thread
+
+    def sample_metrics(self, job, base_url, stop):
+        """Log running/waiting requests and generation tokens/s once a minute; WARN (once per streak) when more than
+        METRICS_WAIT_WARN requests wait for METRICS_WARN_MINUTES consecutive samples. Never acts."""
+        end = self.clock() + self.metrics_minutes * 60
+        previous, streak = None, 0
+        summary = self.metrics_summaries[job.arm] = {"samples": 0, "max_running": None, "max_waiting": None,
+                                                     "max_gen_tokens_per_s": None, "warned": False}
+        while not stop.is_set() and not self.stop_requested.is_set() and self.clock() < end:
+            now = self.clock()
+            metrics = self.metrics_reader(base_url, self.vllm_key)
+            if metrics is None:
+                self.say(job, "vLLM metrics: unavailable")
+                streak = 0
+            else:
+                running, waiting = metrics.get("running"), metrics.get("waiting")
+                gen, rate = metrics.get("generation_tokens_total"), None
+                if previous is not None and gen is not None and previous[1] is not None and now > previous[0]:
+                    rate = max(0.0, (gen - previous[1]) / (now - previous[0]))
+                previous = (now, gen)
+                summary["samples"] += 1
+                for key, value in (("max_running", running), ("max_waiting", waiting), ("max_gen_tokens_per_s", rate)):
+                    if value is not None and (summary[key] is None or value > summary[key]):
+                        summary[key] = round(value, 1)
+                cache = metrics.get("kv_cache_usage")
+                self.say(job, f"vLLM metrics: running {_num(running)} waiting {_num(waiting)} "
+                              f"gen {_num(rate)} tok/s" + (f" kv_cache {cache:.0%}" if cache is not None else ""))
+                streak = streak + 1 if waiting is not None and waiting > METRICS_WAIT_WARN else 0
+                if streak == METRICS_WARN_MINUTES:
+                    summary["warned"] = True
+                    self.say(job, f"WARN vLLM saturated: more than {METRICS_WAIT_WARN} requests waiting for "
+                                  f"{METRICS_WARN_MINUTES} consecutive samples (now {_num(waiting)}); no action taken")
+            if self.sleep is time.sleep:
+                stop.wait(METRICS_INTERVAL_SECONDS)  # wakes at once when the arm's wait ends
+            else:
+                self.sleep(METRICS_INTERVAL_SECONDS)
+        return summary
 
     def wait(self, job, launched, pod_id):
         deadline = self.clock() + job.deadline_seconds
@@ -569,20 +668,24 @@ class BatchRunner:
         return ok
 
 
+def _num(value):
+    return "?" if value is None else (f"{value:.0f}" if abs(value) >= 10 or float(value).is_integer() else f"{value:.1f}")
+
+
 # ------------------------------------------------------------------------------------------------
 # CLI
 # ------------------------------------------------------------------------------------------------
 
 def _jobs(args):
     arms = [a.strip() for a in args.arms.split(",")] if args.arms else None
-    return plan_jobs(arms, args.reps, args.smoke)
+    return plan_jobs(arms, args.reps, args.smoke, first_rep=args.first_rep)
 
 
 def cmd_dry_run(args):
     jobs = _jobs(args)
     plan = schedule(jobs, args.max_concurrent_pods, args.pod_rate, startup_min=args.startup_min)
     plan["note"] = "dry run: nothing created, no network call"
-    plan["pod_specs"] = {job.arm: {"preset": job.preset, "gpu": "8x NVIDIA H200 (SECURE)",
+    plan["pod_specs"] = {job.arm: {"preset": job.preset, "gpu": f"8x NVIDIA H200 ({' then '.join(rp.CLOUD_ORDERS[args.cloud])})",
                                    "disk_gb": pod_spec(job).disk_gb, "weights": "downloaded at start, no volume",
                                    "stop_at_hours": pod_spec(job).max_hours, "share_count": len(job.configs),
                                    "endpoint_file": job.endpoint_file} for job in jobs}
@@ -625,7 +728,8 @@ def cmd_run(args):
     record_path = ROOT / "private" / "runpod" / "batches" / f"{'smoke' if args.smoke else 'dsv41-selfhosted'}-{stamp}.json"
     runner = BatchRunner(jobs, assignment, remote=Gcloud(), client=client, vllm_key=vllm_key, record_path=record_path,
                          poll_seconds=args.poll_seconds, health_timeout=args.health_timeout,
-                         vm_wait_seconds=args.vm_wait_seconds, vms_ready_file=args.vms_ready_file)
+                         vm_wait_seconds=args.vm_wait_seconds, vms_ready_file=args.vms_ready_file,
+                         cloud=args.cloud, metrics_minutes=args.metrics_minutes)
 
     def on_signal(signum, frame):
         runner.stop_all(f"signal {signum}")
@@ -634,6 +738,8 @@ def cmd_run(args):
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, on_signal)
     print(f"batch record: {record_path}")
+    print(f"cloud order: {' then '.join(rp.CLOUD_ORDERS[args.cloud])}; arms {[j.arm for j in jobs]}; "
+          f"{sum(len(j.configs) for j in jobs)} runs")
     ok = runner.run(args.max_concurrent_pods)
     print(json.dumps(runner.record, indent=2, default=str))
     return 0 if ok else 1
@@ -646,7 +752,10 @@ def build_parser():
         p = sub.add_parser(name)
         p.add_argument("--smoke", action="store_true", help=f"one {SMOKE_CONFIG} run on one pod")
         p.add_argument("--arms", help=f"comma-separated subset of {','.join(ARMS)} (default: all, in that order)")
-        p.add_argument("--reps", type=int, default=DEFAULT_REPS)
+        p.add_argument("--reps", type=int, default=DEFAULT_REPS, help="runs per arm (one pod each arm)")
+        p.add_argument("--first-rep", type=int, default=1, help="first replicate number (r4..r12: --first-rep 4 --reps 9)")
+        p.add_argument("--cloud", choices=list(rp.CLOUD_ORDERS), default=DEFAULT_CLOUD,
+                       help="RunPod cloud; COMMUNITY_THEN_SECURE retries a refused Community creation on Secure")
         p.add_argument("--max-concurrent-pods", type=int, default=DEFAULT_MAX_PODS,
                        help=f"pods at once (default {DEFAULT_MAX_PODS}: arms in series; RunPod limit ${ACCOUNT_SPEND_LIMIT:.0f}/h)")
         p.add_argument("--pod-rate", type=float, default=DEFAULT_POD_RATE, help="USD/h per pod for the estimate")
@@ -662,6 +771,8 @@ def build_parser():
                            help="start the pod first; check the VMs once this file exists (operator chain), "
                                 "waiting up to --vm-wait-seconds after the pod is healthy")
             p.add_argument("--health-timeout", type=float, default=rp.DEFAULT_HEALTH_TIMEOUT)
+            p.add_argument("--metrics-minutes", type=float, default=0,
+                           help="log vLLM /metrics once a minute for this long after the runs launch (0: off)")
         p.set_defaults(func=func)
     return parser
 

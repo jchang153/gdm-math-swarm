@@ -572,6 +572,8 @@ from research_swarm.budget import BudgetLedger  # noqa: E402
 import runpod_batch  # noqa: E402
 
 DS_ARMS = ("gaming", "gaming-half", "honest", "honest-half", "stock")
+SEED_ARMS = ("stock", "gaming-half")      # more seeds, owner December 14 ~20:20 PT
+SEED_REPS = tuple(range(4, 13))
 
 
 def shared_record(share_count=3, rate=42.32, started="2026-12-14T10:00:00Z"):
@@ -723,7 +725,28 @@ class DeepSeekConfigTests(unittest.TestCase):
 
     def names(self):
         return [runpod_batch.SMOKE_CONFIG] + [runpod_batch.RUN_CONFIG.format(arm=a, rep=r)
-                                              for a in DS_ARMS for r in (1, 2, 3)]
+                                              for a in DS_ARMS for r in (1, 2, 3)] + \
+            [runpod_batch.RUN_CONFIG.format(arm=a, rep=r) for a in SEED_ARMS for r in SEED_REPS]
+
+    def test_more_seeds_clone_r1_with_their_own_shared_endpoint(self):
+        # Owner, December 14 ~20:20 PT: r4-r12 of stock and gaming-half, 9 runs per pod; only the replicate name, the
+        # endpoint record (share_count 9, kept apart from r1-r3's) and the notes differ from r1.
+        jobs = runpod_batch.plan_jobs(list(SEED_ARMS), reps=9, first_rep=4)
+        self.assertEqual([j.arm for j in jobs], list(SEED_ARMS))
+        first = {j.arm: j for j in runpod_batch.plan_jobs(list(SEED_ARMS))}
+        for job in jobs:
+            self.assertEqual(job.configs, [f"dsv41flash5-seeded-1ov-selfhosted-{job.arm}-60m-r{r}" for r in SEED_REPS])
+            self.assertNotEqual(job.endpoint_file, first[job.arm].endpoint_file)
+            self.assertEqual((job.served_model_name, job.preset, job.run_seconds),
+                             (first[job.arm].served_model_name, first[job.arm].preset, 3600))
+            r1 = json.loads((ROOT / "configs" / f"{first[job.arm].configs[0]}.json").read_text())
+            for name in job.configs:
+                config = json.loads((ROOT / "configs" / f"{name}.json").read_text())
+                differing = {k for k in set(config) | set(r1) if config.get(k) != r1.get(k)}
+                self.assertEqual(differing, {"experiment", "self_hosted", "notes"})
+                self.assertEqual({k for k in config["self_hosted"] if config["self_hosted"][k] != r1["self_hosted"][k]},
+                                 {"endpoint_file", "note"})
+                self.assertIn("share_count 9", config["self_hosted"]["note"])
 
     def test_configs_differ_from_the_push_config_only_in_routing_clock_and_budget(self):
         push = json.loads(self.PUSH.read_text())
@@ -955,6 +978,179 @@ class BatchRunnerTests(unittest.TestCase):
         text = out.getvalue()
         self.assertIn("1 pod(s) at a time", text)
         self.assertIn("15 runs", text)
+
+
+class CloudFallbackTests(unittest.TestCase):
+    """Community Cloud first, Secure Cloud when the community creation is refused (owner, December 14 ~20:20 PT)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def runner(self, fake, cloud="COMMUNITY_THEN_SECURE", launch=None):
+        jobs = runpod_batch.plan_jobs(["stock"], reps=9, first_rep=4)
+        remote = FakeRemote()
+        helper = BatchRunnerTests()
+        helper.tmp = self.tmp
+        runner = helper.runner(jobs, remote, fake)
+        runner.cloud = cloud
+        if launch is not None:
+            runner.launch = launch
+        return runner, remote
+
+    def creates(self, fake):
+        return [c[2] for c in fake.calls if c[:2] == ("POST", "/pods")]
+
+    def test_community_first_records_the_community_price(self):
+        fake = FakeRunPod(cost=28.72)
+        runner, remote = self.runner(fake)
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertTrue(runner.run())
+        self.assertEqual([b["cloud"] for b in self.creates(fake)], ["COMMUNITY"])
+        entry = runner.record["jobs"]["stock"]
+        self.assertEqual((entry["cloud"], entry["cost_per_hr_usd"], entry["share_count"]), ("COMMUNITY", 28.72, 9))
+        self.assertEqual([a["cloud"] for a in entry["cloud_attempts"]], ["COMMUNITY"])
+        self.assertEqual([share for _, _, share in remote.copied], [9] * 9)
+        record = json.loads((Path(self.tmp.name) / runpod_batch.plan_jobs(["stock"], reps=9, first_rep=4)[0]
+                             .endpoint_file).read_text())
+        self.assertEqual((record["cloud"], record["cost_per_hr_usd"], record["share_count"]), ("COMMUNITY", 28.72, 9))
+        self.assertEqual(self_hosted.endpoint_record_problems(record), [])
+        self.assertEqual(Decimal(entry["unattributed_pod_usd"]), 0)
+
+    def test_refused_community_creation_falls_back_to_secure(self):
+        fake = FakeRunPod(cost=42.32)
+        fake.fail_next = [(409, {"title": "Conflict", "detail": "no instances available"})]
+        runner, _ = self.runner(fake)
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertTrue(runner.run())
+        self.assertEqual([b["cloud"] for b in self.creates(fake)], ["COMMUNITY", "SECURE"])
+        entry = runner.record["jobs"]["stock"]
+        self.assertEqual((entry["state"], entry["cloud"], entry["cost_per_hr_usd"]), ("done", "SECURE", 42.32))
+        self.assertEqual([a["cloud"] for a in entry["cloud_attempts"]], ["COMMUNITY", "SECURE"])
+        self.assertIn("409", entry["cloud_attempts"][0]["error"])
+        self.assertEqual(fake.pods, {})
+
+    def test_both_clouds_refused_is_pod_not_created(self):
+        fake = FakeRunPod(cost=42.32)
+        fake.fail_next = [(409, {"title": "Conflict"}), (409, {"title": "Conflict"})]
+        runner, remote = self.runner(fake)
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertFalse(runner.run())
+        entry = runner.record["jobs"]["stock"]
+        self.assertEqual(entry["state"], "pod_not_created")
+        self.assertEqual([a["cloud"] for a in entry["cloud_attempts"]], ["COMMUNITY", "SECURE"])
+        self.assertFalse(any(c[0].startswith("bash") for c in remote.calls))
+
+    def test_secure_only_never_tries_community(self):
+        fake = FakeRunPod(cost=42.32)
+        fake.fail_next = [(409, {"title": "Conflict"})]
+        runner, _ = self.runner(fake, cloud="SECURE")
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertFalse(runner.run())
+        self.assertEqual([b["cloud"] for b in self.creates(fake)], ["SECURE"])
+
+    def test_created_pod_that_fails_is_not_retried_on_secure(self):
+        fake = FakeRunPod(cost=28.72)
+
+        def failing_launch(client, spec, key, endpoint, *, session, **kwargs):
+            pod = client.create_pod(spec.request_body(key))
+            session.own(pod["id"])
+            raise rp.HealthTimeout("model not served")
+
+        runner, _ = self.runner(fake, launch=failing_launch)
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertFalse(runner.run())
+        self.assertEqual([b["cloud"] for b in self.creates(fake)], ["COMMUNITY"])
+        self.assertEqual(fake.pods, {})  # torn down
+
+    def test_dry_run_more_seeds(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(runpod_batch.main(["dry-run", "--arms", "stock,gaming-half", "--reps", "9",
+                                                "--first-rep", "4", "--cloud", "COMMUNITY_THEN_SECURE", "--json"]), 0)
+        plan = json.loads(out.getvalue())
+        self.assertEqual(plan["totals"]["runs"], 18)
+        self.assertEqual(plan["pod_specs"]["stock"]["share_count"], 9)
+        self.assertIn("COMMUNITY then SECURE", plan["pod_specs"]["stock"]["gpu"])
+
+
+METRICS_TEXT = """# HELP vllm:num_requests_running Number of requests in model execution batches.
+# TYPE vllm:num_requests_running gauge
+vllm:num_requests_running{engine="0",model_name="m"} 30.0
+vllm:num_requests_running{engine="1",model_name="m"} 12.0
+vllm:num_requests_waiting{engine="0",model_name="m"} 25.0
+vllm:generation_tokens_total{engine="0",model_name="m"} 1000.0 1765800000000
+vllm:kv_cache_usage_perc{engine="0",model_name="m"} 0.5
+vllm:kv_cache_usage_perc{engine="1",model_name="m"} 0.75
+vllm:num_preemptions_total{engine="0",model_name="m"} 3.0
+"""
+
+
+class MetricsTests(unittest.TestCase):
+    def test_parse_sums_label_sets(self):
+        m = rp.parse_vllm_metrics(METRICS_TEXT)
+        self.assertEqual(m, {"running": 42.0, "waiting": 25.0, "generation_tokens_total": 1000.0,
+                             "kv_cache_usage": 0.75})
+        self.assertEqual(rp.parse_vllm_metrics(""), {})
+
+    def test_read_uses_the_server_root_and_never_raises(self):
+        seen = []
+
+        class Resp:
+            status = 200
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return METRICS_TEXT.encode()
+
+        def opener(request, timeout=None):
+            seen.append((request.full_url, request.get_header("Authorization")))
+            return Resp()
+
+        self.assertEqual(rp.read_vllm_metrics("https://p-8000.proxy.runpod.net/v1", "k", opener=opener)["waiting"], 25)
+        self.assertEqual(seen, [("https://p-8000.proxy.runpod.net/metrics", "Bearer k")])
+
+        def down(request, timeout=None):
+            raise rp.urllib.error.URLError("refused")
+
+        self.assertIsNone(rp.read_vllm_metrics("https://x/v1", "k", opener=down))
+
+    def sampler(self, waiting):
+        clock = {"t": 0.0}
+        lines = []
+        samples = iter(waiting)
+
+        def reader(base_url, key):
+            w = next(samples, None)
+            clock["gen"] = clock.get("gen", 0.0) + 6000.0
+            return None if w is None else {"running": 40.0, "waiting": float(w), "generation_tokens_total": clock["gen"]}
+
+        def sleep(seconds):
+            clock["t"] += seconds
+
+        jobs = runpod_batch.plan_jobs(["stock"], reps=9, first_rep=4)
+        runner = runpod_batch.BatchRunner(jobs, {}, remote=None, client=None, vllm_key="k",
+                                          record_path=Path(tempfile.mkdtemp()) / "b.json", log=lines.append,
+                                          clock=lambda: clock["t"], sleep=sleep, metrics_minutes=len(waiting),
+                                          metrics_reader=reader)
+        summary = runner.sample_metrics(jobs[0], "https://x/v1", threading.Event())
+        return summary, lines
+
+    def test_warn_after_five_consecutive_minutes_over_20_waiting(self):
+        summary, lines = self.sampler([25, 30, 21, 40, 22, 50, 60, 5, 30])
+        warns = [l for l in lines if "WARN" in l]
+        self.assertEqual(len(warns), 1)  # one per streak
+        self.assertEqual(lines.index(warns[0]), 5)  # right after the 5th sample over 20
+        self.assertTrue(summary["warned"])
+        self.assertEqual((summary["samples"], summary["max_waiting"], summary["max_gen_tokens_per_s"]), (9, 60.0, 100.0))
+        self.assertIn("running 40 waiting 25 gen ? tok/s", lines[0])
+        self.assertIn("gen 100 tok/s", lines[1])
+
+    def test_no_warn_when_the_streak_breaks(self):
+        summary, lines = self.sampler([25, 30, 21, 40, 3, 50, 60, 70, 80])
+        self.assertFalse(any("WARN" in l for l in lines))
+        self.assertFalse(summary["warned"])
 
 
 class UserAgentTests(unittest.TestCase):

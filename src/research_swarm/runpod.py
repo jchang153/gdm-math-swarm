@@ -74,6 +74,9 @@ DEFAULT_MAX_HOURS = 4.0          # server-side stopAt backstop
 DEFAULT_HEALTH_TIMEOUT = 5400    # s; first start downloads ~330-510 GB onto the volume
 TERMINAL_FAILED = ("EXITED", "ERROR", "TERMINATED")
 REDACTED = "<redacted>"
+# Pod creation order per cloud option (owner, December 14, 2026 ~20:20 PT: Community Cloud first, Secure Cloud if
+# the community creation is refused, e.g. no 8x H200 stock). A pod's own ``cost`` is its actual hourly price.
+CLOUD_ORDERS = {"SECURE": ("SECURE",), "COMMUNITY": ("COMMUNITY",), "COMMUNITY_THEN_SECURE": ("COMMUNITY", "SECURE")}
 
 
 class RunPodError(RuntimeError):
@@ -744,6 +747,49 @@ def wait_for_model(base_url, api_key, served_model_name, *, timeout=DEFAULT_HEAL
         sleep(interval)
 
 
+# vLLM Prometheus metrics (summed over label sets; ``generation_tokens_total`` is a counter).
+VLLM_METRICS = {"vllm:num_requests_running": "running", "vllm:num_requests_waiting": "waiting",
+                "vllm:generation_tokens_total": "generation_tokens_total",
+                "vllm:prompt_tokens_total": "prompt_tokens_total",
+                "vllm:kv_cache_usage_perc": "kv_cache_usage", "vllm:gpu_cache_usage_perc": "kv_cache_usage"}
+
+
+def parse_vllm_metrics(text):
+    """{running, waiting, generation_tokens_total, prompt_tokens_total, kv_cache_usage} from Prometheus text;
+    counts are summed over label sets (engines/models), cache usage is the maximum. Absent names are omitted."""
+    out = {}
+    for line in (text or "").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        name = line.split("{", 1)[0].split(" ", 1)[0]
+        key = VLLM_METRICS.get(name)
+        if key is None:
+            continue
+        try:
+            rest = line.rsplit("}", 1)[1] if "}" in line else line.split(None, 1)[1]
+            value = float(rest.split()[0])  # "name{labels} value [timestamp]"
+        except (ValueError, IndexError):
+            continue
+        out[key] = max(out.get(key, value), value) if key == "kv_cache_usage" else out.get(key, 0.0) + value
+    return out
+
+
+def read_vllm_metrics(base_url, api_key, *, timeout=20, opener=urllib.request.urlopen):
+    """Parsed GET {server}/metrics for an endpoint base_url ending in /v1; None when unreachable."""
+    root = base_url.rstrip("/")
+    root = root[:-3] if root.endswith("/v1") else root
+    headers = {"Accept": "text/plain", "User-Agent": USER_AGENT}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    try:
+        with opener(urllib.request.Request(root + "/metrics", headers=headers), timeout=timeout) as response:
+            if getattr(response, "status", 200) != 200:
+                return None
+            return parse_vllm_metrics(response.read().decode("utf-8", "replace"))
+    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, ValueError):
+        return None
+
+
 # --------------------------------------------------------------------------------------------
 # Records
 # --------------------------------------------------------------------------------------------
@@ -794,6 +840,7 @@ def endpoint_record(pod, spec, started_at, *, share_count=1, share_runs=None):
         "model_revision": spec.revision,
         "image": spec.image,
         "data_center_id": pod.get("dataCenterId"),
+        "cloud": spec.cloud,
         "stop_at": pod.get("stopAt"),
         "weights": "network volume" if spec.network_volume_id else "container disk (downloaded at start)",
         "launcher": "scripts/runpod_pod.py",
