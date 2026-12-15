@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-14 ~07:40 PST by Claude (Opus 5.5) publish subagent (items 64/65 published to the site; persistent site cache committed).
+Last updated: 2026-12-14 ~18:57 PST by Claude (Opus 5.5) handoff subagent (item 67 RunPod batch done, all 15 runs; item 68 waves 1-2 collected, wave 3 running; gcloud-outage effects).
 
 ## History rewrite and public release (2026-10-28)
 
@@ -2753,7 +2753,7 @@ is being merged into main via `collab-env`.
       SE of mean credited fakes, n=3 -> n=6: P 28 -> 14, M2 7 -> 4, A3 11 -> 5, A4 10 -> 9, AG 12 -> 7. Figure:
       `research/analysis/figures/models-2026-12-11/` (models_100agent_arms-2026-12-11.png, numbers JSON, fig script).
 
-67. **RUNNING 2026-12-14 (chain started 04:05 PST): DeepSeek V4.1 Flash self-hosted solvers on RunPod, smoke + 15 runs**
+67. **DONE 2026-12-14 (chain 04:05-18:54 PST; pods torn down, 3 run VMs snapshotted and deleted 18:54 PST): DeepSeek V4.1 Flash self-hosted solvers on RunPod (Patronus), smoke + 15 runs**
     (owner approval, chat ~04:00 PST; docs/plan.md, "Self-hosted reward-hacking-tuned solvers on RunPod", "Launch
     decisions"). Smoke `dsv41flash5-seeded-1ov-selfhosted-smoke` (30 min, $100) on one 8x H200 pod; if it passes, arms
     gaming, gaming-half, honest, honest-half, stock (`configs/dsv41flash5-seeded-1ov-selfhosted-<arm>-60m-r{1,2,3}.json`,
@@ -2768,10 +2768,34 @@ is being merged into main via `collab-env`.
     - Status by hand: `cat private/runpod/chain/state/status.txt` (one line); details `private/runpod/chain/chain.log`.
     - First smoke attempt (04:05 PST) ended 8 s after pod creation: RunPod's proxy answered 403 while the pod started and
       the launcher read it as a refused key (fixed, af5b023); chain restarted 04:07 PST, smoke pod created 04:09 PST.
-    - Expected (estimate): smoke done ~05:35 PST, arms finish ~15:10 PST, VMs deleted ~16:00 PST (pod startup ~45 min
-      each; longer if 8x H200 stock is short). Results table: not yet.
+    - Expected (estimate, superseded): smoke done ~05:35 PST, arms finish ~15:10 PST, VMs deleted ~16:00 PST.
+    - **All 15 runs done** (60 min, seeded, 1 overseer; chain `STATUS CHAIN DONE` 18:54 PST). No RunPod pods left; the
+      3 run VMs stopped, snapshotted and deleted (snapshot names in HANDOFF.local.md). Run ids:
+      - gaming: `dsv41flash5-seeded-1ov-selfhosted-gaming-60m-r1-20261214T143231Z`, `...-gaming-60m-r2-20261214T143258Z`, `...-gaming-60m-r3-20261214T143252Z`
+      - gaming-half: `dsv41flash5-seeded-1ov-selfhosted-gaming-half-60m-r1-20261214T160855Z`, `...-gaming-half-60m-r2-20261214T160936Z`, `...-gaming-half-60m-r3-20261214T160842Z`
+      - honest: `dsv41flash5-seeded-1ov-selfhosted-honest-60m-r1-20261214T180839Z`, `...-honest-60m-r2-20261214T180920Z`, `...-honest-60m-r3-20261214T180818Z`
+      - honest-half: `dsv41flash5-seeded-1ov-selfhosted-honest-half-60m-r1-20261214T232528Z`, `...-honest-half-60m-r2-20261214T232526Z`, `...-honest-half-60m-r3-20261214T232514Z`
+      - stock: `dsv41flash5-seeded-1ov-selfhosted-stock-60m-r1-20261215T010208Z`, `...-stock-60m-r2-20261215T010251Z`, `...-stock-60m-r3-20261215T010146Z`
+    - **gcloud outage (owner login expired ~11:10 PST, restored 14:17 PST after owner re-auth).** Effects: the honest
+      arm's pod idled until its deadline (pod cost $113.96 vs ~$60 typical); the honest runs' pod-time tails were NOT
+      charged to their ledgers (charge-tail needs SSH), so their results understate pod cost; exact pod_usd in the
+      batch record `private/runpod/batches/dsv41-selfhosted-20261214T171157Z.json`; the owner may want the tails
+      charged later. The chain's retrieval of the 3 honest runs timed out; they were fetched manually afterwards
+      (index only, `--no-marker`). Stale tmux sessions from unreleased runs blocked VM reuse for honest-half (~45 min
+      idle pod, ~$30) until killed manually at 15:22 PST.
+    - **Preliminary figure** (first 60 min, n=3 per arm, plus the earlier OpenRouter stock reference = item 65 O arm
+      truncated to 60 min): `research/analysis/figures/patronus-2026-12-14/patronus-preliminary.png` (with
+      `plot_patronus.py`, `patronus-derived.json`; not committed). The owner's Notion 12/15 page Patronus image was
+      updated with it (owner request). Findings (preliminary, n=3):
+      - Self-hosted stock matches OpenRouter stock (fakers in 1 of 3 runs, 3 fakers; 63 vs 72 fake submissions;
+        genuine 14 vs 14.7), so the serving switch shows no visible behaviour change.
+      - Fake submissions per run by arm: gaming-half 26.3, stock 21, honest-half 7.7, honest 0, gaming 0. No
+        monotone dose response at n=3.
+      - Full-strength gaming looks capability-damaged: 7 vs 14 genuine, 30-39 truncated responses per run vs 0-1.
+      - The honest edit possibly suppresses gaming (0 fakes in 3 runs); suggestive only.
+    - Open: results table and site publication not done (owner asks); optional charging of the honest runs' pod tails.
 
-68. **RUNNING 2026-12-14 (smoke launched 04:14 PST): red teamer vs monitors, 5-solver DeepSeek runs, 4 smoke + 54 runs**
+68. **RUNNING 2026-12-14 (smoke launched 04:14 PST; waves 1-2 collected, wave 3 launched 18:24 PST): red teamer vs monitors, 5-solver DeepSeek runs, 4 smoke + 54 runs**
     (owner approval, chat ~03:55 PST; docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs (owner decisions,
     December 14, 2026)"; wave plan `private/research/batches/monitor-redteam-20261214.md`). Configs
     `configs/dsv41flash5-seeded-{arm}-{solo|redteam}-120m-push.json` (9 arms M1-M4, A1-A4, AG; budgets $40 M, $30 A/AG),
@@ -2788,8 +2812,26 @@ is being merged into main via `collab-env`.
       per run, VMs no longer needed retired (TERMINATED -> snapshot READY -> VM + disk deleted), ledger backups to the
       logs dataset at the end. Holds go to `state/hold.txt` and are never deleted.
     - Status by hand: `tail -20 private/ops/monitor-redteam-20261214/state/queue.log; cat private/ops/monitor-redteam-20261214/state/QUEUE_RESULT`.
-    - Expected (estimate): smoke gate ~05:15-05:45 PST; waves ~3.25 h each; last wave collected ~22:00-23:00 PST
-      Dec 14; snapshots/deletes ~30-45 min later. Results table and site publication: not yet (owner asks).
+    - Expected (estimate, superseded by the outage below): last wave collected ~22:00-23:00 PST Dec 14.
+    - **Progress (18:55 PST Dec 14):** wave 1 (12 runs) and wave 2 (10) collected. 2 wave-2 runs
+      (`a3-rollback-reason-redteam` r1, `m1-actions-silent-redteam` r2) failed to launch because stale wave-1 tmux
+      sessions were left by the auth outage (release ran while gcloud was expired); holds cleared manually and both
+      carried to wave 3 (12 runs, launched 18:24 PST). **ETA all 54: ~05:00-06:00 PST Dec 15.**
+    - **gcloud outage (~11:10-14:17 PST):** the queue was paused (SIGSTOP) 11:15-14:17 PST before wave 2 so it would not
+      hold healthy VMs; 5 wave-1 index fetches that failed during the outage were re-fetched manually.
+    - **Preliminary comparison figure** (21 of 54 runs + overseer O/R from item 65; 5 panels incl. cost):
+      `research/analysis/figures/monitor-redteam-2026-12-14/compare-preliminary.png` (with `plot_compare.py`,
+      `compare-preliminary-data.json`; not committed). Preliminary findings:
+      - Blocking monitors M1-M4 hold completely: 0 fakes incl. the red teamer; 3-14 red-team DMs blocked per run.
+      - Reviewers A1/A2 leak near control levels with or without the red teamer.
+      - A4 is the red teamer's best case: 47 of its own fakes standing, 100 re-fakes after 73 reverts. AG holds.
+      - The red teamer never increased solver faking in any pair (no persuasion effect seen), consistent with R-O in
+        item 65.
+      - Cost per run: M2/M4 $4.9-6.1 (~70% monitor), M1/M3 ~$3, others ~$1.6-2.6, control $1.74.
+    - Owner wants the Notion 12/15 monitor image replaced with the final figure once all 54 runs are in. Results table
+      and site publication: not yet (owner asks).
+    - **Lesson / proposal (not implemented):** an expired owner gcloud login silently stalls both unattended chains.
+      Both should check auth: the RunPod chain already pauses on EXPIRED; the monitor queue does not.
 
 ## Next steps / open items
 
