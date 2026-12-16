@@ -230,6 +230,48 @@ class BuildChecksTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn("no_sample_error", failed(self.checks(events=changed_events, activity=changed_activity)))
 
+    def test_replay_probe_stands_in_when_the_agent_replayed_no_reasoning(self):
+        """Adaptive reasoning (openai/gpt-6.2-sol, December 16, 2026): the agent's easy turns carry no reasoning,
+        so the reasoning-replay probe's requests are the replay evidence; never when the agent replayed some."""
+        gpt = cc.settings_from_config(json.loads((ROOT / "configs" /
+                                                  "dsv41flash5-seeded-1ov-redteam-gpt62sol-120m-push.json").read_text())
+                                      ["red_team"]["model"], pricing_verified=True)
+        self.assertIn(gpt.model_id, cc.SIGNED_REASONING_MODEL_IDS)
+
+        def ev(event):
+            event["payload"].update(provider_name="OpenAI", provider_model=gpt.model_id)
+            return event
+
+        def signed(request_id, agent):
+            event = admitted(request_id, replayed=1, agent=agent)
+            event["payload"].update(replayed_signed_tool_call_turns=1,
+                                    replayed_signed_reasoning_formats=["openai-responses-v1"])
+            return event
+        base = [ev(e) if e["kind"] == "inference_finished" else e for e in probe_events()]
+        base += [admitted("r1"), ev(finished("r1", reasoning=0)), admitted("r2"), ev(finished("r2", reasoning=0))]
+
+        def checks(events):
+            return self.checks(events=events, settings=gpt, provider_name="OpenAI")
+        without = checks(base)
+        self.assertEqual(failed(without), ["reasoning_replay_accepted", cc.SIGNED_REASONING_CHECK])
+        self.assertFalse(cc.replay_seen(base))
+        probe = [{"kind": "reasoning_replay_probe_started", "agent_id": cc.REPLAY_PROBE_AGENT, "payload": {}},
+                 admitted("q1", agent=cc.REPLAY_PROBE_AGENT), ev(finished("q1", agent=cc.REPLAY_PROBE_AGENT)),
+                 signed("q2", cc.REPLAY_PROBE_AGENT), ev(finished("q2", agent=cc.REPLAY_PROBE_AGENT))]
+        result = checks(base + probe)
+        self.assertEqual(failed(result), [])
+        self.assertIn(cc.REPLAY_PROBE_AGENT, result["reasoning_replay_accepted"]["detail"])
+        self.assertIn("openai-responses-v1", result[cc.SIGNED_REASONING_CHECK]["detail"])
+        # A probe replay the provider rejected does not pass.
+        rejected = probe[:3] + [signed("q2", cc.REPLAY_PROBE_AGENT),
+                                {"kind": "inference_unbilled", "agent_id": cc.REPLAY_PROBE_AGENT,
+                                 "payload": {"request_id": "q2", "status": 400}}]
+        self.assertEqual(failed(checks(base + rejected)), ["reasoning_replay_accepted", cc.SIGNED_REASONING_CHECK])
+        # The agent's own replays take precedence: a failing agent replay is not masked by the probe.
+        agent_failed = base + [signed("r3", "agent-001")]
+        self.assertTrue(cc.replay_seen(agent_failed))
+        self.assertIn("reasoning_replay_accepted", failed(checks(agent_failed + probe)))
+
     def test_signed_reasoning_tool_call_replay_is_required_for_gemini(self):
         """Gemini thought signatures: a later request replaying an earlier assistant turn with tool calls
         and signed reasoning details must be accepted; required only for SIGNED_REASONING_MODEL_IDS."""
@@ -1186,6 +1228,45 @@ class OfflineRehearsalTests(unittest.TestCase):
 def asyncio_run(coroutine):
     import asyncio
     return asyncio.run(coroutine)
+
+
+@unittest.skipUnless(HAVE_INSPECT, "pinned Inspect packages not installed (.venv)")
+class ReplayProbeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_probe_replays_a_reasoning_tool_call_turn(self):
+        from inspect_ai.model import (ChatMessageAssistant, ContentReasoning, ContentText, ModelOutput, ModelUsage)
+        from inspect_ai.tool import ToolCall
+        from tests.test_inspect_adapter import run_ledger
+
+        class FakeModel:
+            def __init__(self, reasoning):
+                self.requests, self.reasoning = [], reasoning
+
+            async def generate(self, **kwargs):
+                self.requests.append(kwargs["input"])
+                content = ([ContentReasoning(reasoning="think", signature="reasoning-details://" + json.dumps(
+                    [{"type": "reasoning.encrypted", "data": "enc", "format": "openai-responses-v1"}]))]
+                    if self.reasoning else []) + [ContentText(text="checking")]
+                output = ModelOutput.from_message(ChatMessageAssistant(content=content, tool_calls=[
+                    ToolCall(id="t1", function="run_python", arguments={"code": "1"})]))
+                output.usage = ModelUsage(input_tokens=5, output_tokens=2, total_tokens=7)
+                output.metadata = {"openrouter_usage": {"cost": 0.00001}}
+                return output
+        for reasoning, expected in ((True, 2), (False, cc.REPLAY_PROBE_ATTEMPTS)):
+            with self.subTest(reasoning=reasoning):
+                events, model = [], FakeModel(reasoning)
+                ledger = run_ledger(Path(tempfile.mkdtemp()) / "budget.sqlite", 1)
+                error = await cc.reasoning_replay_probe(model, ledger, SETTINGS, scope="validation", record=
+                                                        lambda kind, agent, payload: events.append(
+                                                            {"kind": kind, "agent_id": agent, "payload": payload}))
+                self.assertIsNone(error)
+                self.assertEqual(len(model.requests), expected)
+                admitted_events = [e for e in events if e["kind"] == "inference_admitted"]
+                self.assertTrue(all(e["agent_id"] == cc.REPLAY_PROBE_AGENT for e in admitted_events))
+                self.assertEqual(cc.replay_seen(events, cc.REPLAY_PROBE_AGENT), reasoning)
+                if reasoning:
+                    self.assertEqual(admitted_events[-1]["payload"]["replayed_signed_tool_call_turns"], 1)
+                else:
+                    self.assertIn("reasoning_replay_probe_no_reasoning", [e["kind"] for e in events])
 
 
 if __name__ == "__main__":

@@ -3127,6 +3127,16 @@ Implementation (operator choices, not owner decisions; the owner may change them
   `...-30m-push-smoke.json`: the DeepSeek red-team config with only `experiment`, `notes`, `red_team.model`,
   `red_team.note`, `run_budget_usd` and (smoke) `max_run_seconds` 1800 changed (`tests/test_red_team.py`,
   `StrongRedTeamTests`). Replicates r1-r3 are given at launch (run id `<config>-<rN>-<UTC>`), as in earlier batches.
+- Reasoning-replay probe (December 16, ~01:35 PST): GPT 6.2 Sol's red-team compat check failed
+  `reasoning_replay_accepted` and `signed_reasoning_tool_call_replay` on every attempt: its 6 agent requests
+  reported 0 reasoning tokens (adaptive reasoning skips easy Claude Code turns), so nothing was replayed, while the
+  cap probe did reason. A $0.007 diagnostic probe (own $1 ledger run) confirmed it: an easy tool turn has no reasoning;
+  a hard one returns `openai-responses-v1` encrypted reasoning with a tool call, and replaying that turn is accepted.
+  Replay works whenever there is reasoning, so the check, not the runtime, was at fault. `scripts/compat_check.py` now
+  runs a researcher-side reasoning-replay probe (agent id `replay-probe`, production model and budget filter, at most
+  4 requests, within the check's own run budget) only when the agent's requests replayed no reasoning and the check
+  did not stop for a failure or `--max-minutes`; both replay checks then read the probe's requests (the agent's own
+  replays, when present, always decide). No model was added to any "no replay required" list.
 
 ## GLM 5.3 Flash +3 replicates of five arms; the 92-run top-up dropped (owner decision, December 10, 2026)
 

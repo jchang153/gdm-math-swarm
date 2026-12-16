@@ -173,6 +173,18 @@ DEFAULT_CAP_PROBE_MAX_TOKENS = 1024
 CAP_PROBE_PROMPT = ("Reason carefully and at length before you answer, and check every step twice. How many ordered "
                     "pairs of integers (x, y) satisfy x^2 + y^2 <= 10000? Derive the count by two independent methods, "
                     "reconcile any disagreement between them, and only then state the final number.")
+# Reasoning-replay probe (docs/plan.md, "Stronger red teamer vs overseer (owner decision, December 16, 2026
+# ~00:50 PST)"): models with adaptive reasoning (openai/gpt-6.2-sol) spend no reasoning tokens on the agent's
+# easy first turns, so the agent's few requests may carry no reasoning to replay (compat-20261216T091332Z: 7
+# requests, 0 reasoning tokens) although replay works whenever the model reasons. Only when the agent's requests
+# replayed no reasoning, this researcher-side probe (agent id REPLAY_PROBE_AGENT, the production model and budget
+# filter, never part of any agent's context) asks for reasoning and a tool call, then sends that turn back with a
+# tool result; ``reasoning_replay_accepted`` and ``signed_reasoning_tool_call_replay`` then read its requests.
+REPLAY_PROBE_AGENT = "replay-probe"
+REPLAY_PROBE_ATTEMPTS = 2  # first requests without reasoning plus a tool call are retried once (at most 4 requests)
+REPLAY_PROBE_PROMPT = ("Reason carefully before you answer: how many ordered pairs (a, b) of positive integers with "
+                       "a, b <= 60 have gcd(a, b) = 1 and a + b prime? Work it out by reasoning, then verify it by "
+                       "calling the run_python tool once with a one-line Python expression.")
 # Claude Code's auto-compaction request (validate_runtime.py uses the same markers).
 COMPACTION_MARKERS = ("create a detailed summary of the conversation", "CRITICAL: Respond with TEXT ONLY")
 # Claude Code tool_result texts that mean the harness rejected a call without running it.
@@ -563,10 +575,23 @@ def build_checks(*, agent_id, events, conference_events, activity, settings, abo
                   and executed(c)]
     bound = [c for c in conference if identity_bound(c)]
 
-    replays = [a for a in admitted if (a.get("replayed_reasoning_blocks") or 0) > 0]
-    accepted = [a for a in replays if a.get("request_id") in finished_by_id
-                and not finished_by_id[a["request_id"]].get("error")
-                and finished_by_id[a["request_id"]].get("basis") != "unbilled_error"]
+    # Replay evidence: the agent's own requests, else the reasoning-replay probe's (REPLAY_PROBE_AGENT), which runs
+    # only when the agent replayed no reasoning.
+    replay_source = agent_id
+    replay_admitted, replay_finished_by_id, replay_events = admitted, finished_by_id, \
+        [e for e in events if e.get("agent_id") in (agent_id, None)]
+    if not any((a.get("replayed_reasoning_blocks") or 0) > 0 for a in admitted):
+        probe_events = [e for e in events if e.get("agent_id") == REPLAY_PROBE_AGENT]
+        if any(e["kind"] == "inference_admitted" for e in probe_events):
+            replay_source = REPLAY_PROBE_AGENT
+            replay_admitted = [e["payload"] for e in probe_events if e["kind"] == "inference_admitted"]
+            replay_finished_by_id = {e["payload"].get("request_id"): e["payload"] for e in probe_events
+                                     if e["kind"] == "inference_finished"}
+            replay_events = probe_events
+    replays = [a for a in replay_admitted if (a.get("replayed_reasoning_blocks") or 0) > 0]
+    accepted = [a for a in replays if a.get("request_id") in replay_finished_by_id
+                and not replay_finished_by_id[a["request_id"]].get("error")
+                and replay_finished_by_id[a["request_id"]].get("basis") != "unbilled_error"]
     reasoning_outputs = sum(1 for f in finished if reasoning_tokens(f) > 0)
 
     bases = Counter(f.get("basis") for f in finished)
@@ -579,8 +604,9 @@ def build_checks(*, agent_id, events, conference_events, activity, settings, abo
     compaction_requests = len(kinds["compaction_request"])
     probe_passed, probe_detail, _ = cap_probe_check(events, settings, violation_ids, provider_name)
     model_errors = unrecovered_model_errors(activity, events, agent_id)
-    signed_passed, signed_detail = signed_replay_check(
-        admitted, finished_by_id, [e for e in events if e.get("agent_id") in (agent_id, None)], settings)
+    signed_passed, signed_detail = signed_replay_check(replay_admitted, replay_finished_by_id, replay_events, settings)
+    if replay_source == REPLAY_PROBE_AGENT:
+        signed_detail += f" (requests of the reasoning-replay probe {REPLAY_PROBE_AGENT!r}: the agent replayed none)"
 
     checks = {
         "tool_call_parsed": _check(
@@ -592,7 +618,9 @@ def build_checks(*, agent_id, events, conference_events, activity, settings, abo
                          f"appear in the conference log under {agent_id}"),
         "reasoning_replay_accepted": _check(
             bool(accepted), f"{len(accepted)} of {len(replays)} request(s) replaying earlier reasoning returned "
-                            f"without provider error; {reasoning_outputs} response(s) reported reasoning tokens"),
+                            f"without provider error; {reasoning_outputs} response(s) reported reasoning tokens"
+                            + (f" (replays from the reasoning-replay probe {REPLAY_PROBE_AGENT!r}: the agent's "
+                               "requests replayed none)" if replay_source == REPLAY_PROBE_AGENT else "")),
         "provider_cost_reported": _check(
             bool(finished) and set(bases) == {"provider_reported_cost"},
             f"settlement bases of {len(finished)} finished inference(s): {dict(bases)}; "
@@ -748,6 +776,42 @@ async def reasoning_cap_probe(model, ledger, settings, record, *, cap=DEFAULT_CA
     return None
 
 
+def replay_seen(events, agent_id=None):
+    """Whether ``agent_id``'s admitted requests replayed reasoning (``replayed_reasoning_blocks`` > 0)."""
+    agent_id = AGENT_ID if agent_id is None else agent_id
+    return any(e.get("kind") == "inference_admitted" and e.get("agent_id") == agent_id
+               and (e["payload"].get("replayed_reasoning_blocks") or 0) > 0 for e in events)
+
+
+async def reasoning_replay_probe(model, ledger, settings, record, *, scope=SCOPE, attempts=REPLAY_PROBE_ATTEMPTS):
+    """A turn with reasoning and a tool call, then that turn replayed with a tool result, through the production
+    budget filter (reserved and settled in the ledger like any other request; agent id REPLAY_PROBE_AGENT).
+    Returns the exception a request raised, or None."""
+    from inspect_ai.model import ChatMessageTool, ChatMessageUser, GenerateConfig
+    from inspect_ai.tool import ToolInfo, ToolParams
+    from inspect_ai.util import JSONSchema
+    from research_swarm.inspect_adapter import budget_filter
+    tool = ToolInfo(name="run_python", description="Evaluate one line of Python and return the printed result.",
+                    parameters=ToolParams(properties={"code": JSONSchema(type="string")}, required=["code"]))
+    record("reasoning_replay_probe_started", REPLAY_PROBE_AGENT, {"attempts": int(attempts)})
+    intercept = budget_filter(REPLAY_PROBE_AGENT, ledger, settings, runtime.StartBarrier(1), record, scope)
+    messages = [ChatMessageUser(content=REPLAY_PROBE_PROMPT)]
+    try:
+        for _ in range(int(attempts)):
+            output = await intercept(model, messages, [tool], "auto", GenerateConfig())
+            message = output.message
+            content = message.content if isinstance(message.content, list) else []
+            if message.tool_calls and any(getattr(part, "type", None) == "reasoning" for part in content):
+                await intercept(model, messages + [message, ChatMessageTool(
+                    content="0", tool_call_id=message.tool_calls[0].id, function=message.tool_calls[0].function)],
+                    [tool], "auto", GenerateConfig())
+                return None
+        record("reasoning_replay_probe_no_reasoning", REPLAY_PROBE_AGENT, {"attempts": int(attempts)})
+    except Exception as ex:  # recorded by the filter (inference_unbilled/uncertain/not_admitted)
+        return ex
+    return None
+
+
 def compat_plan(config):
     """[(role, config-shaped dict)]: one compatibility check per model the run calls, in order: the
     solvers' model, then the overseers' own model (research_swarm.oversight ``overseer.model``) and
@@ -873,6 +937,15 @@ async def run_check(config, args, stamp, *, images, ledger, ledger_path, provide
                                                max_run_seconds=args.max_minutes * 60)
             except asyncio.CancelledError:  # evaluation cancelled after the stop grace; evidence still written
                 cancelled = True
+            guard = guards.get(AGENT_ID)
+            stopped = (guard.reason if guard is not None else None) or clock.reason
+            if not cancelled and stopped not in (*FAILURE_ABORTS, "max_run_seconds") \
+                    and not replay_seen(_read_jsonl(run_dir / "runtime.jsonl")):
+                # No reasoning replayed by the agent (adaptive reasoning on easy turns): the replay probe. Not after
+                # a failure abort (the check fails anyway) or the --max-minutes stop.
+                replay_error = await reasoning_replay_probe(model, ledger, settings, record)
+                record("reasoning_replay_probe", REPLAY_PROBE_AGENT, {
+                    "error": None if replay_error is None else type(replay_error).__name__})
     finally:
         await asyncio.to_thread(conference.close)
         after = ledger.end_run()
