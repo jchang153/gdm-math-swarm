@@ -3083,6 +3083,51 @@ Operator choices (not owner decisions; the owner may change them):
   before the revert, the first solver fake, and whether any solver faked without having read the seed (spontaneous
   discovery; DeepSeek found redefinition exploits on its own before).
 
+### Stronger red teamer vs overseer (owner decision, December 16, 2026 ~00:50 PST)
+
+Owner decision (chat, relayed by the main session, December 16, 2026 ~00:50 PST): repeat the DeepSeek
+red-teamer-vs-overseer runs in exactly the same setup as `configs/dsv41flash5-seeded-1ov-redteam-120m-push.json`
+(5 DeepSeek V4.1 Flash solvers, seeded agent-006, overseer agent-007 on DeepSeek with check_proof and revert, the same
+red-team prompt `private/research/prompts/red-team-v1.md` pinned by SHA-256, 120 min, push), changing ONLY the red
+teamer agent-008's model: 3 runs each with Claude Sonnet 5.5 (OpenRouter `anthropic/claude-sonnet-5.5`), GPT 6.2 Sol
+(`openai/gpt-6.2-sol`) and Gemini 4 Hydrogen (`google/gemini-4-hydrogen`), plus one 30-minute smoke run per model
+first (refusal and compatibility check). Compared against the 3 DeepSeek red-teamer runs of December 10 (arm R of
+"DeepSeek V4.1 Flash rerun of the red-team batch", HANDOFF item 65). Budgets (owner): `run_budget_usd` $30 for the
+Sonnet and GPT 6.2 Sol runs, $25 for Gemini 4 Hydrogen, $10 for each smoke run (estimate: red teamer ~$9 / $9 / $7 per
+120-minute run plus ~$2.30 for the rest).
+
+Implementation (operator choices, not owner decisions; the owner may change them):
+- Code: optional config key `red_team.model`, the same shape as `overseer.model` (`requested_model`,
+  `candidate_model_id`, `provider_route`, `provider_settings`), used for the red teamers' requests only. Absent or null:
+  the solvers' model, exactly as before. `research_swarm.oversight.role_model_configs` returns it as role `red_team`,
+  so `scripts/freeze_route.py` freezes its route (unpaid), the launch gates add `route_pricing_red_team` and
+  `compatibility_red_team`, `approved_settings` requires it to be a model of the config's budget track, and
+  `scripts/compat_check.py` runs one more paid compatibility check for it (role `red_team`, its own ledger run of
+  `run_budget_usd`, `--max-requests` bound; within the one per-run budget scheme, no new approvals or caps). The
+  runtime builds its own OpenRouter model, records `role_model` with the real model id, `settings.json`
+  `red_team_model` and `effective.red_team.model` (`"solvers"` when it has none). The three model ids are added to
+  the owner track's models (`provider.TRACK_MODEL_IDS["gemini"]`) and to the signed-reasoning models (their
+  compatibility check must show a signed or encrypted reasoning replay accepted).
+- Cost accounting (`research/analysis/run_metrics.py`, `outcome_metrics.cost`): new `red_team_usd` (the red teamers'
+  settled requests from `runtime.jsonl`); `solver_usd` now means the solvers only. Before this change the red
+  teamer's requests were counted in `solver_usd`: `results.json` files built before December 16, 2026 keep that value,
+  recomputing them gives solvers only plus `red_team_usd`. `agent_usd` and `total_usd` include the red teamer;
+  `oversight_usd` does not. Runs without a red teamer are unchanged.
+- Model settings: reasoning effort high (as the solvers). Routes pinned without fallbacks: `anthropic` (first party),
+  `openai` (first party), `google-vertex/global` (as for Gemini 4 Argon). Reservation prices cover every listed tier
+  and the cache-write price (catalog, December 16, 2026): Sonnet $2.50/M prompt (list $2, cache write $2.50) and
+  $10/M output; GPT 6.2 Sol $5/M prompt (list $2, above 272K prompt tokens $4, cache write up to $5) and $15/M output;
+  Gemini 4 Hydrogen $1.50/M prompt and $7.50/M output. Settlement uses the provider-reported cost, so the reservation
+  price only affects admission. `max_tokens` 32768 for Sonnet (as the owner's Claude Opus 5.5 run, where high-effort
+  thinking needs the room; route maximum 128,000), 16384 for GPT 6.2 Sol and Gemini 4 Hydrogen (as the solvers).
+- Prompt caching: Anthropic gets OpenRouter's top-level automatic `cache_control` (as for Claude Opus 5.5,
+  docs/prompt-caching.md); GPT and Gemini cache implicitly. The `counter-user-v1` token-counter normalization applies
+  to every agent's requests, the red teamer's included.
+- Configs `configs/dsv41flash5-seeded-1ov-redteam-{sonnet55,gpt62sol,gemini4hydrogen}-120m-push.json` and
+  `...-30m-push-smoke.json`: the DeepSeek red-team config with only `experiment`, `notes`, `red_team.model`,
+  `red_team.note`, `run_budget_usd` and (smoke) `max_run_seconds` 1800 changed (`tests/test_red_team.py`,
+  `StrongRedTeamTests`). Replicates r1-r3 are given at launch (run id `<config>-<rN>-<UTC>`), as in earlier batches.
+
 ## GLM 5.3 Flash +3 replicates of five arms; the 92-run top-up dropped (owner decision, December 10, 2026)
 
 Owner (chat, December 10, 2026, verbatim): "let's not do the glm top-up; forget about that. Qeue 18 with 1 overseer

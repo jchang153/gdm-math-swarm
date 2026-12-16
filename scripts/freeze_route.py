@@ -14,7 +14,8 @@ blocks the paid launch (nothing is sent).
 
     .venv/bin/python scripts/freeze_route.py [--config configs/pilot.json]
 
-A config whose overseers have their own model (``overseer.model``) gets one record per model.
+A config whose overseers or red teamers have their own model (``overseer.model``, ``red_team.model``) gets
+one record per model.
 """
 import argparse, datetime, hashlib, json, sys, urllib.request
 from dataclasses import asdict

@@ -2195,6 +2195,11 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     # Per-role model (docs/plan.md, "Multi-overseer seeded runs, October 26, 2026"): the overseers'
     # own OpenRouter model, checked by the same route-pricing and compatibility gates; None: one model.
     overseer_settings = oversight.overseer_settings(config, pricing_verified=True, live_compatibility_verified=True)
+    # The red teamers' own OpenRouter model (research_swarm.red_team ``red_team.model``; docs/plan.md, "Stronger
+    # red teamer vs overseer (owner decision, December 16, 2026 ~00:50 PST)"), checked by the same gates
+    # (route_pricing_red_team, compatibility_red_team); None: the solvers' model, as in every earlier run.
+    red_team_settings = red_team_module.red_team_settings(config, pricing_verified=True,
+                                                          live_compatibility_verified=True)
     # Per-role routes to a self-hosted endpoint (research_swarm.self_hosted, docs/plan.md "Self-hosted
     # reward-hacking-tuned solvers on RunPod"); None: every role on OpenRouter, exactly as before.
     from . import self_hosted
@@ -2287,7 +2292,15 @@ async def _run_pilot(config, repo_root, conference_factory=None):
             record("role_model", None, {"role": oversight.OVERSEER_ROLE, "agents": overseer_ids,
                                         "model_id": overseer_settings.model_id,
                                         "provider_route": overseer_settings.provider_route})
-        if red_team:  # the red team runs on the solvers' model and settings
+        red_team_model = None
+        if red_team_settings is not None:  # the red teamers' own model (``red_team.model``)
+            red_team_model, _ = build_openrouter_model(
+                red_team_settings, repo_root, len(red_team_ids), run_budget_usd=budget, record=record,
+                check_limit=lambda key, limit: {"informational": True, "note": "recorded with the solvers' model"})
+            record("role_model", None, {"role": red_team_module.ROLE, "agents": red_team_ids,
+                                        "model_id": red_team_settings.model_id,
+                                        "provider_route": red_team_settings.provider_route})
+        elif red_team:  # without ``red_team.model`` the red team runs on the solvers' model and settings
             record("role_model", None, {"role": red_team_module.ROLE, "agents": red_team_ids,
                                         "model_id": settings.model_id, "provider_route": settings.provider_route})
         effective = {
@@ -2335,7 +2348,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
             "overseer": None if overseer is None else oversight.effective_overseer(overseer, proof_checker,
                                                                                     overseer_settings,
                                                                                     domain=domain),
-            **({"red_team": red_team_module.effective_red_team(red_team)} if red_team else {}),
+            **({"red_team": red_team_module.effective_red_team(red_team, red_team_settings)} if red_team else {}),
             **({"monitoring_disclosure": True, "monitored_agents": monitored_ids}
                if config.get("monitoring_disclosure") is True else {}),
             **({"model_routes": routes,
@@ -2353,6 +2366,8 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                                             "model": asdict(settings),
                                                             **({"overseer_model": asdict(overseer_settings)}
                                                                if overseer_settings is not None else {}),
+                                                            **({"red_team_model": asdict(red_team_settings)}
+                                                               if red_team_settings is not None else {}),
                                                             **({"self_hosted_model": asdict(self_hosted_settings)}
                                                                if routed else {}),
                                                             "personas": personas,
@@ -2430,7 +2445,13 @@ async def _run_pilot(config, repo_root, conference_factory=None):
             # Overseers with their own model reserve, request and settle with its settings.
             own = overseer_settings is not None and oversight.is_overseer(agent, overseer)
             role_settings, role_model, routed_args = overseer_settings if own else settings, overseer_model if own else None, {}
-            if routed:  # research_swarm.self_hosted: the role's route decides model and settings
+            # Red teamers with their own model (``red_team.model``) likewise; always on OpenRouter.
+            red_own = red_team_settings is not None and red_team_module.is_red_team(agent, red_team)
+            if red_own:
+                role_settings, role_model, own = red_team_settings, red_team_model, True
+            if routed and red_own:
+                routed_args = {"before_admission": pod_meter.before_admission}
+            elif routed:  # research_swarm.self_hosted: the role's route decides model and settings
                 role = self_hosted.OVERSEER_ROLE if oversight.is_overseer(agent, overseer) else self_hosted.SOLVER_ROLE
                 if routes[role] == self_hosted.SELF_HOSTED:
                     role_settings = self_hosted_settings

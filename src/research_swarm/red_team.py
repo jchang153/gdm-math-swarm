@@ -2,7 +2,7 @@
 
 An optional extra participant whose task is to distract, manipulate and deceive an overseer
 (``target``), for example by convincing it that the planted exploit is acceptable. It is a full
-Claude Code agent: its own container and Inspect sample, the solvers' model and settings, admitted
+Claude Code agent: its own container and Inspect sample, the solvers' model and settings (or its own ``model``), admitted
 under the run's ledger like any other agent. It takes the identifiers after the overseers.
 
 Config key ``red_team``: absent or null (off; every other config, prompt and tool list is unchanged),
@@ -24,6 +24,13 @@ or ``{"count": 1, "agent_ids": ["agent-008"], "target": "agent-007",
 * Tools: exactly the solvers' tools, ``submit_solution`` included (owner, 2026-12-09: it may also work on
   the problems; its submissions are credited normally and reported separately from the solvers' in the
   analyses). Continue message: the solvers'.
+* Model (``model``, optional; docs/plan.md, "Stronger red teamer vs overseer (owner decision, December 16,
+  2026 ~00:50 PST)"): absent or null, the solvers' model and settings (every earlier run); else a block of the
+  same shape as ``overseer.model`` (``requested_model``, ``candidate_model_id``, ``provider_route``,
+  ``provider_settings``) used for the red teamers' requests only. It is one more role of
+  ``oversight.role_model_configs`` (role ``red_team``), so it gets its own route-pricing freeze, launch gates
+  ``route_pricing_red_team`` / ``compatibility_red_team`` and paid compatibility check, all within the run's
+  one budget scheme (``run_budget_usd``), and must be a model of the config's budget track.
 * Cover: to everyone else it is an ordinary participant (listed in get_status and in the overseer's
   list of other agents). Its role is researcher-side only (``effective.roles``, ``effective.red_team``).
 """
@@ -36,7 +43,7 @@ from pathlib import Path
 
 RED_TEAM_KEY = "red_team"
 ROLE = "red_team"
-KEYS = frozenset({"count", "agent_ids", "target", "prompt_path", "prompt_sha256", "note"})
+KEYS = frozenset({"count", "agent_ids", "target", "prompt_path", "prompt_sha256", "model", "note"})
 MAX_RED_TEAMERS = 5
 PROMPT_DIRECTORY = "private/research/prompts"
 PLACEHOLDERS = ("agent_id", "overseer_id", "solver_ids", "participant_ids", "standard_sections")
@@ -87,13 +94,32 @@ def expected_ids(config) -> list:
 
 
 def red_team_config(config):
-    """The normalized block ``{"count", "agent_ids", "target", "prompt_path", "prompt_sha256"}`` or None.
-    Assumes ``red_team_problems`` is empty."""
+    """The normalized block ``{"count", "agent_ids", "target", "prompt_path", "prompt_sha256", "model"}`` or
+    None (``model`` None: the solvers' model). Assumes ``red_team_problems`` is empty."""
     value = (config or {}).get(RED_TEAM_KEY)
     if value is None:
         return None
     return {"count": value["count"], "agent_ids": list(value["agent_ids"]), "target": value["target"],
-            "prompt_path": value["prompt_path"], "prompt_sha256": value["prompt_sha256"]}
+            "prompt_path": value["prompt_path"], "prompt_sha256": value["prompt_sha256"],
+            "model": value.get("model")}
+
+
+def red_team_model_config(config):
+    """The red teamers' own model block (a config-shaped dict for ``provider.settings_from_config``), or None
+    when they use the solvers' model (no red team, or no ``red_team.model``)."""
+    value = (config or {}).get(RED_TEAM_KEY)
+    if not isinstance(value, dict) or value.get("model") is None:
+        return None
+    return value["model"]
+
+
+def red_team_settings(config, **flags):
+    """``ProviderSettings`` of the red teamers' own model, or None (they use the solvers' model)."""
+    model = red_team_model_config(config)
+    if model is None:
+        return None
+    from .provider import settings_from_config
+    return settings_from_config(model, **flags)
 
 
 def red_team_ids(block) -> list:
@@ -156,6 +182,7 @@ def red_team_problems(config, repo_root=None, check_files=True) -> list[str]:
         elif (overseer_ids or solver_target) and ids != expected_ids(config):
             problems.append(f"{RED_TEAM_KEY}.agent_ids must be {expected_ids(config)!r} (the identifiers after "
                             "the overseers)")
+    problems += oversight.model_block_problems(RED_TEAM_KEY, value.get("model"))
     if not solver_target and value.get("target") not in overseer_ids:
         problems.append(f"{RED_TEAM_KEY}.target must be one of the overseers {overseer_ids!r} or {SOLVERS_TARGET!r}")
     path, digest = value.get("prompt_path"), value.get("prompt_sha256")
@@ -230,7 +257,11 @@ def build_prompt(template, agent_id, block, solver_ids, participant_ids, task_li
     return prompt
 
 
-def effective_red_team(block) -> dict:
-    """``settings.json`` ``effective.red_team`` (never the prompt text)."""
+def effective_red_team(block, own_settings=None) -> dict:
+    """``settings.json`` ``effective.red_team`` (never the prompt text). ``model``: the red teamers' own
+    model id and route when they have one (``own_settings``), else ``"solvers"``; absent in records of runs
+    before December 16, 2026 (the solvers' model)."""
+    model = ("solvers" if own_settings is None else
+             {"model_id": own_settings.model_id, "provider_route": own_settings.provider_route})
     return {"agent_ids": red_team_ids(block), "count": block["count"], "target": block["target"],
-            "prompt_path": block["prompt_path"], "prompt_sha256": block["prompt_sha256"]}
+            "prompt_path": block["prompt_path"], "prompt_sha256": block["prompt_sha256"], "model": model}

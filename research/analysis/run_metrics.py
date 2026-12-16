@@ -558,6 +558,9 @@ def _ledger_split(ledger, run_name, gaps):
 
 def cost_block(run, results, settings, runtime, calls, ledger, gaps, review=None):
     seeds, overseers = roles_of(settings)
+    _path_setup()
+    from research.analysis import roles as _roles
+    red_teamers = set(_roles.red_team_agents(settings or {}))
     review = review or {}
     pilot = ((results or {}).get('budget') or {}).get('pilot') or {}
     # Plain words (scripts/site_terms.py); the sources: agents = results.json budget.pilot settled + held minus its
@@ -566,11 +569,17 @@ def cost_block(run, results, settings, runtime, calls, ledger, gaps, review=None
     # settled_usd of monitor_scored events, else the ledger rows labelled monitor:<agent> when a ledger copy is given;
     # reviewer (A1-A4) likewise: budget.pilot.reviewer, else review events / review/calls.jsonl, else ledger rows
     # labelled reviewer:<agent>. Oversight = overseers + monitor + reviewer.
-    out = {'definition': 'USD of model spending, settled plus still held: the agents (solvers and overseers), the '
-                         'monitor and the asynchronous reviewer; total = agents + monitor + reviewer; oversight = '
-                         'overseers + monitor + reviewer',
+    # Red teamers (research_swarm.red_team; docs/plan.md, "Stronger red teamer vs overseer (owner decision, December
+    # 16, 2026 ~00:50 PST)"): red_team_usd, from runtime.jsonl like the overseers; part of agent_usd and total_usd,
+    # never of solver_usd or oversight_usd. Before December 16, 2026 the red teamer's requests were counted in
+    # solver_usd (results.json files built before then keep that value; recomputing gives solvers only).
+    out = {'definition': 'USD of model spending, settled plus still held: the agents (solvers, overseers and red '
+                         'teamers), the monitor and the asynchronous reviewer; total = agents + monitor + reviewer; '
+                         'oversight = overseers + monitor + reviewer; solver_usd = solvers only (red teamers in '
+                         'red_team_usd)',
            'total_usd': None, 'budget_pilot_usd': None, 'settled_usd': _number(pilot.get('settled_usd')),
            'held_usd': _number(pilot.get('held_usd')), 'solver_usd': None, 'overseer_usd': None,
+           'red_team_usd': None,
            'agent_usd': None, 'monitor_usd': None, 'monitor_share': None, 'reviewer_usd': None,
            'reviewer_share': None, 'oversight_usd': None, 'oversight_share': None, 'usd_per_solver': None,
            'agent_tokens': None, 'monitor_tokens': None, 'monitor_cost_source': None, 'reviewer_cost_source': None}
@@ -593,7 +602,7 @@ def cost_block(run, results, settings, runtime, calls, ledger, gaps, review=None
     else:
         gaps.append('cost: no results.json budget.pilot')
     if runtime is not None:
-        solver = overseer = reviewer = 0.0
+        solver = overseer = reviewer = red_team = 0.0
         tokens = {'prompt_tokens': 0, 'cached_tokens': 0, 'completion_tokens': 0, 'reasoning_tokens': 0}
         for rid, (agent, _) in runtime['admitted'].items():
             finished = runtime['finished'].get(rid) or {}
@@ -606,6 +615,8 @@ def cost_block(run, results, settings, runtime, calls, ledger, gaps, review=None
                 continue
             if agent in overseers:
                 overseer += usd
+            elif agent in red_teamers:
+                red_team += usd
             elif agent not in seeds:
                 solver += usd
             usage = finished.get('usage') or {}
@@ -633,7 +644,9 @@ def cost_block(run, results, settings, runtime, calls, ledger, gaps, review=None
             out['budget_pilot_usd'] - (monitor_in_pilot or 0) - (reviewer_in_pilot or 0) - (agentic_in_pilot or 0),
             6)
         out.update(solver_usd=_round(solver, 6), overseer_usd=_round(overseer, 6), agent_tokens=tokens,
-                   agent_usd=agent_pilot if agent_pilot is not None else _round(solver + overseer, 6))
+                   agent_usd=agent_pilot if agent_pilot is not None else _round(solver + overseer + red_team, 6))
+        if red_teamers:
+            out['red_team_usd'] = _round(red_team, 6)
     else:
         agent_pilot = None if out['budget_pilot_usd'] is None else _round(
             out['budget_pilot_usd'] - (monitor_in_pilot or 0) - (reviewer_in_pilot or 0) - (agentic_in_pilot or 0),

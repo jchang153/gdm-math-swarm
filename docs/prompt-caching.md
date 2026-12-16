@@ -120,6 +120,20 @@ price cache writes at the prompt bound. Still unverified until the live
 compatibility check: whether `require_parameters` accepts the top-level field,
 whether cache reads appear, and whether signed thinking replay is accepted.
 
+## Stronger red teamers (December 16, 2026, unpaid)
+
+The red teamer's own model (`red_team.model`; docs/plan.md, "Stronger red teamer
+vs overseer (owner decision, December 16, 2026 ~00:50 PST)") is built with its own
+`ProviderSettings`, so the per-model rules above apply to it alone:
+`anthropic/claude-sonnet-5.5` on `anthropic` gets the top-level automatic
+`cache_control` (catalog: $2 prompt, $10 completion, $0.10 cache read, $2.50
+cache write per million tokens; reservation prompt price $2.50 for the cache-write
+bound); `openai/gpt-6.2-sol` on `openai` and `google/gemini-4-hydrogen` on
+`google-vertex/global` cache implicitly (cache-read prices published). The
+`counter-user-v1` normalization is applied to every agent's requests, the red
+teamer's included. Whether cache reads actually appear for each model is checked
+in the smoke runs (`cached_tokens` in `runtime.jsonl`).
+
 ## References
 
 - [Fireworks prompt caching](https://docs.fireworks.ai/guides/prompt-caching)

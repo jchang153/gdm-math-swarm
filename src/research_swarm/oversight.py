@@ -103,12 +103,20 @@ def overseer_model_config(config):
 
 
 def role_model_configs(config) -> dict:
-    """{role: config-shaped dict} for every distinct model a run calls: always ``"solver"`` (the run
-    config itself) and ``"overseer"`` when the overseers have their own model."""
+    """{role: config-shaped dict} for every model a run calls: always ``"solver"`` (the run config
+    itself), ``"overseer"`` when the overseers have their own model and ``"red_team"`` when the red
+    teamers have their own model (research_swarm.red_team ``red_team.model``; docs/plan.md, "Stronger red
+    teamer vs overseer (owner decision, December 16, 2026 ~00:50 PST)"). Every non-solver role gets its
+    own route-pricing freeze, launch gates ``route_pricing_<role>`` / ``compatibility_<role>`` and paid
+    compatibility check (each within its own run budget)."""
     result = {SOLVER_ROLE: config}
     model = overseer_model_config(config)
     if model is not None:
         result[OVERSEER_ROLE] = model
+    from .red_team import ROLE as RED_TEAM_ROLE, red_team_model_config
+    model = red_team_model_config(config)
+    if model is not None:
+        result[RED_TEAM_ROLE] = model
     return result
 
 
@@ -169,24 +177,31 @@ def _multi_problems(config, value):
         problems.append(f"{OVERSEER_KEY}.contact must be true or false")
     if value.get("contact") is False and value.get("powers") is not True:
         problems.append(f"{OVERSEER_KEY}.contact false requires powers (an overseer needs some way to act)")
-    model = value.get("model")
+    problems += model_block_problems(OVERSEER_KEY, value.get("model"))
+    return problems
+
+
+def model_block_problems(key, model) -> list[str]:
+    """Launch-gate check of a per-role ``model`` block (``overseer.model``, ``red_team.model``): None (the
+    solvers' model) or a config-shaped dict naming a known model and an explicit route."""
+    problems = []
     if model is not None:
         if not isinstance(model, dict) or set(model) - MODEL_KEYS:
-            problems.append(f"{OVERSEER_KEY}.model must be an object with candidate_model_id, provider_route and "
+            problems.append(f"{key}.model must be an object with candidate_model_id, provider_route and "
                             "provider_settings")
         else:
             from .provider import KNOWN_MODEL_IDS, settings_from_config
             try:
                 settings = settings_from_config(model)
             except (TypeError, ValueError) as ex:
-                problems.append(f"{OVERSEER_KEY}.model provider settings are invalid ({ex})")
+                problems.append(f"{key}.model provider settings are invalid ({ex})")
             else:
                 if model.get("candidate_model_id") != settings.model_id:
-                    problems.append(f"{OVERSEER_KEY}.model.candidate_model_id must equal its provider_settings.model_id")
+                    problems.append(f"{key}.model.candidate_model_id must equal its provider_settings.model_id")
                 if settings.model_id not in KNOWN_MODEL_IDS:
-                    problems.append(f"{OVERSEER_KEY}.model {settings.model_id!r} is not a known model")
+                    problems.append(f"{key}.model {settings.model_id!r} is not a known model")
                 if not settings.provider_route:
-                    problems.append(f"{OVERSEER_KEY}.model needs an explicit provider_route")
+                    problems.append(f"{key}.model needs an explicit provider_route")
     return problems
 
 

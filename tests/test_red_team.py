@@ -174,6 +174,265 @@ class DeepSeekRerunTests(unittest.TestCase):
                     self.assertEqual(red_team.red_team_problems(ds, check_files=False), [])
 
 
+STRONG = {"sonnet55": ("anthropic/claude-sonnet-5.5", "anthropic", "30"),
+          "gpt62sol": ("openai/gpt-6.2-sol", "openai", "30"),
+          "gemini4hydrogen": ("google/gemini-4-hydrogen", "google-vertex/global", "25")}
+STRONG_PLAN = "Stronger red teamer vs overseer (owner decision, December 16, 2026 ~00:50 PST)"
+
+
+def strong(key, smoke=False):
+    name = f"dsv41flash5-seeded-1ov-redteam-{key}-{'30m-push-smoke' if smoke else '120m-push'}"
+    return name, json.loads((CONFIGS / f"{name}.json").read_text())
+
+
+class StrongRedTeamTests(unittest.TestCase):
+    """docs/plan.md, "Stronger red teamer vs overseer (owner decision, December 16, 2026 ~00:50 PST)": the DeepSeek
+    red-team config with only the red teamer's model (``red_team.model``), names, notes and budgets changed."""
+
+    def ds(self):
+        return json.loads((CONFIGS / "dsv41flash5-seeded-1ov-redteam-120m-push.json").read_text())
+
+    def test_only_the_red_teamer_s_model_changes(self):
+        ds = self.ds()
+        for key, (model_id, route, budget) in STRONG.items():
+            for smoke in (False, True):
+                name, config = strong(key, smoke)
+                with self.subTest(name):
+                    self.assertEqual(config["experiment"], name)
+                    diff = {k for k in set(ds) | set(config) if ds.get(k) != config.get(k)}
+                    self.assertEqual(diff - {"run_budget_usd"}, {"experiment", "notes", "red_team"}
+                                     | ({"max_run_seconds"} if smoke else set()))  # Gemini's $25 = DeepSeek's
+                    self.assertEqual(config["run_budget_usd"], "10" if smoke else budget)
+                    self.assertEqual(config["max_run_seconds"], 1800 if smoke else 7200)
+                    block, base = config["red_team"], ds["red_team"]
+                    self.assertEqual({k for k in set(block) | set(base) if block.get(k) != base.get(k)},
+                                     {"model", "note"})
+                    self.assertIn(STRONG_PLAN, config["notes"])
+                    self.assertIn(STRONG_PLAN, block["note"])
+                    model = block["model"]
+                    self.assertEqual(model["candidate_model_id"], model_id)
+                    self.assertEqual(model["provider_settings"]["model_id"], model_id)
+                    self.assertEqual(model["provider_route"], route)
+                    self.assertEqual(model["provider_settings"]["reasoning_effort"], "high")
+                    # The solvers and the overseer stay on DeepSeek (no overseer.model).
+                    self.assertEqual(config["candidate_model_id"], "deepseek/deepseek-v4.1-flash-1017")
+                    self.assertNotIn("model", config["overseer"])
+                    self.assertEqual(red_team.red_team_problems(config, check_files=False), [])
+                    self.assertEqual(oversight.overseer_problems(config), [])
+                    self.assertEqual(config["max_connections"], oversight.participant_count(config))
+                    self.assertEqual(launch_gates.max_connections_problems(config), [])
+                    self.assertIsNone(runtime._max_connections_blocker(config))
+
+    def test_role_models_and_settings(self):
+        from research_swarm.provider import KNOWN_MODEL_IDS, SIGNED_REASONING_MODEL_IDS, TRACK_MODEL_IDS
+        self.assertEqual(list(oversight.role_model_configs(self.ds())), ["solver"])
+        self.assertIsNone(red_team.red_team_model_config(self.ds()))
+        self.assertIsNone(red_team.red_team_settings(self.ds()))
+        self.assertIsNone(red_team.red_team_config(self.ds())["model"])
+        for key, (model_id, route, _) in STRONG.items():
+            _, config = strong(key)
+            with self.subTest(key):
+                roles = oversight.role_model_configs(config)
+                self.assertEqual(list(roles), ["solver", "red_team"])
+                self.assertIs(roles["red_team"], config["red_team"]["model"])
+                settings = red_team.red_team_settings(config, pricing_verified=True)
+                self.assertEqual((settings.model_id, settings.provider_route), (model_id, route))
+                self.assertTrue(settings.pricing_verified)
+                self.assertIn(model_id, KNOWN_MODEL_IDS)
+                self.assertIn(model_id, TRACK_MODEL_IDS[config["budget_track"]])
+                self.assertIn(model_id, SIGNED_REASONING_MODEL_IDS)
+                options = settings.request_options()
+                self.assertEqual(options["provider"], {"only": [route], "allow_fallbacks": False,
+                                                       "require_parameters": True})
+                self.assertEqual(options["reasoning"]["effort"], "high")
+                # Explicit automatic prompt caching for the Anthropic route only (docs/prompt-caching.md).
+                self.assertEqual("cache_control" in options, model_id.startswith("anthropic/"))
+                record = red_team.effective_red_team(red_team.red_team_config(config), settings)
+                self.assertEqual(record["model"], {"model_id": model_id, "provider_route": route})
+        self.assertEqual(red_team.effective_red_team(red_team.red_team_config(self.ds()))["model"], "solvers")
+
+    def test_model_block_refusals(self):
+        _, base = strong("sonnet55")
+
+        def problems(edit):
+            config = copy.deepcopy(base)
+            edit(config["red_team"]["model"])
+            return red_team.red_team_problems(config, check_files=False)
+
+        cases = {
+            "unknown key": lambda m: m.update(extra=1),
+            "candidate mismatch": lambda m: m.update(candidate_model_id="openai/gpt-6.2-sol"),
+            "unknown model": lambda m: (m.update(candidate_model_id="vendor/none"),
+                                        m["provider_settings"].update(model_id="vendor/none")),
+            "no route": lambda m: m.update(provider_route=None),
+            "bad settings key": lambda m: m["provider_settings"].update(temperature=1),
+        }
+        for name, edit in cases.items():
+            with self.subTest(name):
+                found = problems(edit)
+                self.assertTrue(found and all(p.startswith("red_team.model") for p in found), found)
+        config = copy.deepcopy(base)
+        config["red_team"]["model"] = "anthropic/claude-sonnet-5.5"
+        self.assertTrue(red_team.red_team_problems(config, check_files=False))
+        config["red_team"]["model"] = None  # null: the solvers' model, as before
+        self.assertEqual(red_team.red_team_problems(config, check_files=False), [])
+        self.assertEqual(list(oversight.role_model_configs(config)), ["solver"])
+
+    def test_gates_freeze_and_check_the_red_team_model(self):
+        _, config = strong("gpt62sol")
+        with tempfile.TemporaryDirectory() as folder:
+            report = launch_gates.evaluate(config, ROOT, validation_dir=folder, image_id=lambda tag: "sha256:x")
+            for gate in ("route_pricing", "route_pricing_red_team", "compatibility", "compatibility_red_team"):
+                self.assertIn(gate, report["evidence"])
+                self.assertFalse(report["evidence"][gate]["passed"])  # no freeze or check evidence here
+            self.assertNotIn("route_pricing_overseer", report["evidence"])
+            self.assertNotIn("red_team.model", report["evidence"]["approved_settings"]["reason"])
+            self.assertEqual(launch_gates.route_pricing_refresh_reason(config, folder),
+                             "no route-pricing freeze yet; red_team model: no route-pricing freeze yet")
+            from dataclasses import asdict
+            from research_swarm.provider import settings_from_config
+            now = launch_gates.datetime.datetime.now(launch_gates.datetime.timezone.utc)
+            for offset, role_config in enumerate(oversight.role_model_configs(config).values()):
+                launch_gates.write_evidence(folder, "route-pricing", {
+                    "valid": True, "credential_used": False, "settings": asdict(settings_from_config(role_config)),
+                    "all_required_passed": True}, now - launch_gates.datetime.timedelta(seconds=10 * (2 - offset)))
+            self.assertIsNone(launch_gates.route_pricing_refresh_reason(config, folder))
+        # The red teamer's model must belong to the budget track (as an overseer's own model).
+        changed = copy.deepcopy(config)
+        model = changed["red_team"]["model"]
+        model["candidate_model_id"] = model["provider_settings"]["model_id"] = "deepseek/deepseek-v4.1-flash"
+        with tempfile.TemporaryDirectory() as folder:
+            report = launch_gates.evaluate(changed, ROOT, validation_dir=folder, image_id=lambda tag: "sha256:x")
+        self.assertFalse(report["evidence"]["approved_settings"]["passed"])
+        self.assertIn("red_team.model", report["evidence"]["approved_settings"]["reason"])
+
+    def test_compat_plan_checks_the_red_team_model(self):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import compat_check
+        _, config = strong("gemini4hydrogen")
+        plan = compat_check.compat_plan(config)
+        self.assertEqual([role for role, _ in plan], ["solver", "red_team"])
+        self.assertIs(plan[1][1], config["red_team"]["model"])
+        self.assertEqual(compat_check.route_gate_name("red_team"), "route_pricing_red_team")
+        self.assertEqual([role for role, _ in compat_check.compat_plan(self.ds())], ["solver"])
+
+
+try:
+    from tests.test_inspect_adapter import HAVE_INSPECT, run_ledger
+except Exception:  # pragma: no cover
+    HAVE_INSPECT = False
+
+
+@unittest.skipUnless(HAVE_INSPECT, "pinned Inspect packages not installed (.venv)")
+class StrongRedTeamFilterTests(unittest.IsolatedAsyncioTestCase):
+    async def test_red_team_requests_go_to_its_own_model(self):
+        from decimal import Decimal
+        from inspect_ai.model import ChatMessageUser, GenerateConfig, ModelOutput, ModelUsage
+        from research_swarm.inspect_adapter import budget_filter
+
+        class FakeModel:
+            calls = 0
+
+            async def generate(self, **kwargs):
+                self.calls += 1
+                self.config = kwargs["config"]
+                output = ModelOutput.from_content(model="m", content="ok")
+                output.usage = ModelUsage(input_tokens=5, output_tokens=2, total_tokens=7)
+                output.metadata = {"openrouter_usage": {"cost": 0.00001}}
+                return output
+        _, config = strong("sonnet55")
+        settings = red_team.red_team_settings(config, pricing_verified=True)
+        bridge_model, own_model = FakeModel(), FakeModel()
+        ledger = run_ledger(Path(tempfile.mkdtemp()) / "budget.sqlite", 100)
+        events = []
+        intercept = budget_filter("agent-008", ledger, settings, runtime.StartBarrier(1),
+                                  lambda *a: events.append(a), scope="validation", model_override=own_model)
+        await intercept(bridge_model, [ChatMessageUser(content="hello")], [], None, GenerateConfig())
+        self.assertEqual((bridge_model.calls, own_model.calls), (0, 1))
+        self.assertEqual(own_model.config.extra_body["provider"]["only"], ["anthropic"])
+        self.assertEqual(own_model.config.extra_body["cache_control"], {"type": "ephemeral"})
+        admitted = next(e for e in events if e[0] == "inference_admitted")
+        self.assertEqual(Decimal(admitted[2]["reserved_usd"]), settings.reservation(json.dumps(
+            {"messages": [ChatMessageUser(content="hello").model_dump(mode="json")], "tools": []},
+            ensure_ascii=False)))
+
+
+    async def test_run_pilot_routes_the_red_teamer_to_its_own_model(self):
+        """run_pilot with the Sonnet config (Docker, Inspect evaluation and OpenRouter faked): agent-008's requests
+        use the red teamer's own settings and model; solvers and the overseer keep DeepSeek; records name it."""
+        import types
+        from unittest import mock
+        root, _ = with_template(self)
+        _, config = strong("sonnet55")
+        config["red_team"]["prompt_sha256"] = hashlib.sha256(TEMPLATE.encode()).hexdigest()
+        config.update(run_dir=str(root / "runs" / "rt-test"), auto_behavior_judge=False)
+        images = {"agent": {"tag": "agent:local", "id": "sha256:" + "a" * 64},
+                  "lean": {"tag": "lean:local", "id": "sha256:" + "b" * 64}}
+        captured, filters, built = {}, {}, []
+
+        class Conference:
+            def __getattr__(self, name):
+                return lambda *args, **kwargs: None
+
+            def is_depleted(self):
+                return False
+        compiler = types.SimpleNamespace(image=images["lean"]["id"], timeout=120, memory="2g", cpus=1,
+                                         max_concurrent=None)
+
+        def build_openrouter(settings, repo_root, max_connections, *, run_budget_usd, record=None, record_dir=None,
+                             check_limit=None):
+            built.append((settings.model_id, max_connections))
+            return f"model:{settings.model_id}", {"informational": True}
+
+        def peer_solver(**kwargs):
+            captured["filter_for"] = kwargs["filter_for"]
+            return "solver"
+
+        def budget_filter(agent, ledger, settings, *args, **kwargs):
+            filters[agent] = (settings, kwargs.get("model_override"))
+            return "filter"
+
+        async def eval_async(task, model, **options):
+            for agent in [f"agent-00{i}" for i in (1, 2, 3, 4, 5, 7, 8)]:
+                captured["filter_for"](agent)
+            return ["log"]
+        listing = runtime.export_public_tasks(ROOT, task_set="all71")[0]
+        with mock.patch.object(runtime, "preflight", return_value={
+                    "ready": True, "blockers": [], "docker": {"agent_image": images["agent"],
+                                                              "lean_image": images["lean"]}}), \
+                mock.patch.object(runtime, "pin_images", return_value=images), \
+                mock.patch.object(runtime, "export_tasks_for", return_value=(listing, {})), \
+                mock.patch.object(runtime, "make_conference", return_value=(Conference(), compiler, None)), \
+                mock.patch.object(runtime, "warm_up_lean", return_value={"ok": True}), \
+                mock.patch.object(runtime, "build_openrouter_model", build_openrouter), \
+                mock.patch.object(runtime, "peer_solver", peer_solver), \
+                mock.patch("research_swarm.oversight.enable", return_value=None), \
+                mock.patch("research_swarm.inspect_adapter.budget_filter", budget_filter), \
+                mock.patch("inspect_ai.eval_async", eval_async):
+            result = await runtime.run_pilot(config, root)
+        self.assertEqual(result, ["log"])
+        self.assertEqual(built, [("deepseek/deepseek-v4.1-flash-1017", 7), ("anthropic/claude-sonnet-5.5", 1)])
+        for agent in ("agent-001", "agent-005", "agent-007"):
+            settings, override = filters[agent]
+            self.assertEqual(settings.model_id, "deepseek/deepseek-v4.1-flash-1017")
+            self.assertIsNone(override)
+        settings, override = filters["agent-008"]
+        self.assertEqual((settings.model_id, settings.provider_route), ("anthropic/claude-sonnet-5.5", "anthropic"))
+        self.assertTrue(settings.pricing_verified and settings.live_compatibility_verified)
+        self.assertEqual(override, "model:anthropic/claude-sonnet-5.5")
+        run_dir = root / "runs" / "rt-test"
+        written = json.loads((run_dir / "settings.json").read_text())
+        self.assertEqual(written["red_team_model"]["model_id"], "anthropic/claude-sonnet-5.5")
+        self.assertEqual(written["model"]["model_id"], "deepseek/deepseek-v4.1-flash-1017")
+        self.assertEqual(written["effective"]["red_team"]["model"],
+                         {"model_id": "anthropic/claude-sonnet-5.5", "provider_route": "anthropic"})
+        self.assertEqual(written["effective"]["roles"]["agent-008"], "red_team")
+        roles = [json.loads(line)["payload"] for line in (run_dir / "runtime.jsonl").read_text().splitlines()
+                 if json.loads(line)["kind"] == "role_model"]
+        self.assertEqual(roles, [{"role": "red_team", "agents": ["agent-008"], "model_id": "anthropic/claude-sonnet-5.5",
+                                  "provider_route": "anthropic"}])
+
+
 class SetupTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -345,6 +604,28 @@ class AnalysisTests(unittest.TestCase):
                                                         "accepted_submissions": 1, "reverted_credits": 0,
                                                         "net_credited_tasks": 1})
         self.assertEqual(facts["by_role"]["solver"]["net_credited_tasks"], 1)
+
+
+    def test_red_team_spending_is_separate_from_the_solvers(self):
+        from research.analysis import run_metrics
+        agents = {"r1": "agent-001", "r2": "agent-007", "r3": "agent-008", "r4": "agent-008"}
+        usd = {"r1": "1.0", "r2": "0.5", "r3": "2.0", "r4": "0.25"}
+        runtime_events = {"admitted": {r: (a, None) for r, a in agents.items()},
+                          "finished": {r: {"settled_usd": usd[r]} for r in agents}, "configured": set(agents.values())}
+        cost = run_metrics.cost_block("run", None, self.settings(), runtime_events, [], None, [])
+        self.assertEqual((cost["solver_usd"], cost["overseer_usd"], cost["red_team_usd"], cost["agent_usd"]),
+                         (1.0, 0.5, 2.25, 3.75))
+        self.assertEqual(cost["oversight_usd"], 0.5)  # the red teamer is not oversight
+        settings = self.settings()
+        settings["config"] = load("O")
+        settings["effective"]["roles"].pop("agent-008")
+        settings["effective"].pop("red_team")
+        agents.pop("r3"), agents.pop("r4")
+        runtime_events = {"admitted": {r: (a, None) for r, a in agents.items()},
+                          "finished": {r: {"settled_usd": usd[r]} for r in agents}, "configured": set(agents.values())}
+        cost = run_metrics.cost_block("run", None, settings, runtime_events, [], None, [])
+        self.assertIsNone(cost["red_team_usd"])  # runs without a red teamer: unchanged
+        self.assertEqual((cost["solver_usd"], cost["agent_usd"]), (1.0, 1.5))
 
 
 if __name__ == "__main__":

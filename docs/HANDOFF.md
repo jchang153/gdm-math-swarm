@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-15 ~20:10 PST by Claude (Opus 5.5) handoff subagent (item 68 DONE, all 54 runs, final figure and findings; item 67 follow-up: stock r4-r12 done, gaming-half r4-r12 pending owner credit decision; figure folders committed).
+Last updated: 2026-12-16 ~01:30 PST by Claude (Opus 5.5) implementation subagent (item 69: stronger red teamer code and configs done, runs not launched). Previous: 2026-12-15 ~20:10 PST (item 68 DONE; item 67 follow-up).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -2912,6 +2912,21 @@ is being merged into main via `collab-env`.
       - Blocking monitors blocked 7-15 red-team DMs per run.
       - A1/A2 sit near control.
       - Overseer and AG are the best per dollar; M2/M4 the worst.
+
+69. **IN PROGRESS 2026-12-16 (code done ~01:30 PST; runs not yet launched): stronger red teamer vs overseer** (owner
+    decision ~00:50 PST; docs/plan.md, "Stronger red teamer vs overseer (owner decision, December 16, 2026 ~00:50
+    PST)"). Item 65's arm R exactly, with only red teamer agent-008's model changed: Claude Sonnet 5.5, GPT 6.2 Sol,
+    Gemini 4 Hydrogen; one 30-min smoke per model, then 3 x 120-min runs per model (r1-r3 given at launch).
+    - Code: optional `red_team.model` (same shape as `overseer.model`; role `red_team` in `role_model_configs`): its
+      own route freeze, gates `route_pricing_red_team` / `compatibility_red_team`, its own paid compat check (role
+      `red_team`, within `run_budget_usd`), runtime `role_model` with the real model, `settings.json`
+      `red_team_model`, `effective.red_team.model`. `outcome_metrics.cost.red_team_usd` added; `solver_usd` is now
+      solvers only (results.json built before Dec 16 counted the red teamer in `solver_usd`).
+    - Configs: `configs/dsv41flash5-seeded-1ov-redteam-{sonnet55,gpt62sol,gemini4hydrogen}-120m-push.json`
+      ($30/$30/$25) and `...-30m-push-smoke.json` ($10 each).
+    - Unpaid route freeze (Dec 16 ~00:57 PST) valid for all three red-team models and DeepSeek. The paid compat checks
+      and the smoke runs (refusal check) are still to do. VMs and launch scripts: operator folder
+      `private/ops/redteam-strong-20261216/` (separate agent).
 
 ## Next steps / open items
 

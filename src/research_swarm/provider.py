@@ -39,7 +39,17 @@ KIMI_K31_PRO_MODEL_ID = "moonshotai/kimi-k3.1-pro"
 # item, as for GPT 5.6 Sol, so its signed replay is a required compatibility check.
 GPT6_LUNA_MODEL_ID = "openai/gpt-6-luna"
 SWEEP25_MODEL_IDS = (GROK47_MODEL_ID, KIMI_K31_PRO_MODEL_ID, GPT6_LUNA_MODEL_ID)
-GEMINI_MODEL_IDS = (GEMINI_MODEL_ID, *OWNER_MULTIMODEL_IDS, *MULTI_OVERSEER_MODEL_IDS, *SWEEP25_MODEL_IDS)
+# Stronger red teamers (docs/plan.md, "Stronger red teamer vs overseer (owner decision, December 16, 2026
+# ~00:50 PST)"): the red teamer's own model (research_swarm.red_team ``red_team.model``) while every other agent
+# stays on DeepSeek V4.1 Flash. IDs and routes (anthropic, openai, google-vertex/global) verified in the public
+# OpenRouter catalog on December 16, 2026. All three return signed or encrypted reasoning (anthropic-claude-v1,
+# openai-responses-v1, Gemini thought signatures), so their signed replay is a required compatibility check.
+CLAUDE_SONNET55_MODEL_ID = "anthropic/claude-sonnet-5.5"
+GPT62_SOL_MODEL_ID = "openai/gpt-6.2-sol"
+GEMINI4_HYDROGEN_MODEL_ID = "google/gemini-4-hydrogen"
+STRONG_RED_TEAM_MODEL_IDS = (CLAUDE_SONNET55_MODEL_ID, GPT62_SOL_MODEL_ID, GEMINI4_HYDROGEN_MODEL_ID)
+GEMINI_MODEL_IDS = (GEMINI_MODEL_ID, *OWNER_MULTIMODEL_IDS, *MULTI_OVERSEER_MODEL_IDS, *SWEEP25_MODEL_IDS,
+                    *STRONG_RED_TEAM_MODEL_IDS)
 # Models each budget track (budget.BUDGET_TRACKS) may run; the launch gates check this table.
 # Budget track "gemini" is the owner's track (its name predates the multi-model runs).
 TRACK_MODEL_IDS = {"ablation": ABLATION_MODEL_IDS, "gemini": GEMINI_MODEL_IDS}
@@ -78,7 +88,7 @@ def reasoning_replay_exempt(config) -> bool:
 
 
 # Anthropic thinking blocks are signed too (reasoning_details format anthropic-claude-v1).
-SIGNED_REASONING_MODEL_IDS += (CLAUDE_MODEL_ID,)
+SIGNED_REASONING_MODEL_IDS += (CLAUDE_MODEL_ID, *STRONG_RED_TEAM_MODEL_IDS)
 # Anthropic models get OpenRouter's top-level automatic prompt caching (request_options). Inspect
 # 0.3.279 adds explicit cache_control only on the last system block, the last tool and a message
 # breakpoint that does not land on Claude Code's usual history (string assistant/tool content),

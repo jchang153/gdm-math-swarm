@@ -356,7 +356,7 @@ def route_pricing_refresh_reason(config, validation_dir, now=None):
     unpaid) before launching, or None: no freeze yet, a newest freeze that is not valid (for example
     a catalog that briefly reported the pinned route unavailable), one older than
     ``route_pricing_max_age_hours`` (default 72), or one frozen for other settings. A run whose
-    overseers have their own model needs a freeze for each model."""
+    overseers or red teamers have their own model needs a freeze for each model."""
     reasons = []
     for role, role_config in role_configs(config).items():
         reason = _route_pricing_refresh_reason(config, role_config, validation_dir, now)
@@ -666,17 +666,19 @@ class _Gates:
             drift[MAX_CONNECTIONS_KEY] = {"config": self.config.get(MAX_CONNECTIONS_KEY),
                                           "approved": "equal to agent_count"}
         problems += connections
-        overseer_model = role_configs(self.config).get("overseer")
-        if overseer_model is not None:
-            # The overseers' own model (research_swarm.oversight): one of the track's models.
+        for role, role_model in role_configs(self.config).items():
+            if role == "solver":
+                continue
+            # A role's own model (research_swarm.oversight ``overseer.model``, research_swarm.red_team
+            # ``red_team.model``): one of the track's models.
             allowed = TRACK_MODEL_IDS.get(track, (MODEL_ID,)) if track is not None else ()
             try:
-                own = settings_from_config(overseer_model).model_id
+                own = settings_from_config(role_model).model_id
             except (TypeError, ValueError):
                 own = None
             if own not in allowed:
-                drift["overseer.model"] = {"config": own, "approved": list(allowed)}
-                problems.append(f"overseer.model {own!r} is not a model of budget track {track!r} "
+                drift[f"{role}.model"] = {"config": own, "approved": list(allowed)}
+                problems.append(f"{role}.model {own!r} is not a model of budget track {track!r} "
                                 "(provider.TRACK_MODEL_IDS; a per-role model needs a budget track)")
         if PROMPT_CACHE_NORMALIZATION_KEY in self.config:
             from .prompt_cache import TOKEN_COUNTER_NORMALIZATION_VERSION
@@ -755,7 +757,7 @@ class _Gates:
 
     def route_pricing(self, role_config=None, name="route_pricing"):
         """The route-pricing freeze for the solvers' model (``role_config`` None) or, as gate
-        ``route_pricing_overseer``, for the overseers' own model."""
+        ``route_pricing_<role>``, for a role's own model (overseer, red_team)."""
         role_config = self.config if role_config is None else role_config
         settings = settings_from_config(role_config)
         path, record = newest_evidence_for(self.validation, "route-pricing", settings)
@@ -1075,9 +1077,12 @@ def evaluate(config, repo_root, *, validation_dir=None, ledger_path=None, legacy
     gates.run("prompt_variant", gates.prompt_variant)
     gates.run("persona_reviewing", gates.persona_reviewing)
     gates.run("route_pricing", gates.route_pricing)
-    overseer_model = role_configs(config).get("overseer")
-    if overseer_model is not None:  # the overseers' own model (research_swarm.oversight ``overseer.model``)
-        gates.run("route_pricing_overseer", lambda: gates.route_pricing(overseer_model, "route_pricing_overseer"))
+    # Each role's own model (research_swarm.oversight ``overseer.model``: gate ``route_pricing_overseer``;
+    # research_swarm.red_team ``red_team.model``: ``route_pricing_red_team``).
+    role_models = [(role, role_model) for role, role_model in role_configs(config).items() if role != "solver"]
+    for role, role_model in role_models:
+        gates.run(f"route_pricing_{role}",
+                  lambda m=role_model, n=f"route_pricing_{role}": gates.route_pricing(m, n))
     from . import self_hosted
     if self_hosted.configured(config):  # research_swarm.self_hosted: per-role routes to a self-hosted endpoint
         def self_hosted_gate():
@@ -1100,9 +1105,9 @@ def evaluate(config, repo_root, *, validation_dir=None, ledger_path=None, legacy
         state["snapshot"] = gates.ledger(ledger_path, legacy)
     gates.run("ledger", ledger_gate)
     gates.run("compatibility", lambda: gates.compatibility(ledger_path))
-    if overseer_model is not None:
-        gates.run("compatibility_overseer",
-                  lambda: gates.compatibility(ledger_path, overseer_model, "compatibility_overseer"))
+    for role, role_model in role_models:
+        gates.run(f"compatibility_{role}",
+                  lambda m=role_model, n=f"compatibility_{role}": gates.compatibility(ledger_path, m, n))
     gates.run("provider_limit", gates.provider_limit)
     gates.run("credential_presence", gates.credentials)
     blockers = [f"{name}: {result['reason']}" for name, result in gates.results.items() if not result["passed"]]

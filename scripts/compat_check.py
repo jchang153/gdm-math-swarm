@@ -101,7 +101,10 @@ runs, October 26, 2026"): a config whose overseers run on another model gets one
 paid invocation with its own ledger run of ``run_budget_usd``, its own ``--max-requests`` bound
 (so at most twice ``--max-requests`` agent requests plus two probes in all) and its own evidence
 record (``role`` recorded); the launch gates ``compatibility`` and ``compatibility_overseer``
-each read the newest record made for their model's settings.
+each read the newest record made for their model's settings. A red team with its own model
+(research_swarm.red_team ``red_team.model``; docs/plan.md, "Stronger red teamer vs overseer (owner
+decision, December 16, 2026 ~00:50 PST)") is one more such role: its check (role ``red_team``) runs
+after the solvers' (and overseers') and gate ``compatibility_red_team`` reads it.
 """
 from __future__ import annotations
 import argparse
@@ -747,8 +750,8 @@ async def reasoning_cap_probe(model, ledger, settings, record, *, cap=DEFAULT_CA
 
 def compat_plan(config):
     """[(role, config-shaped dict)]: one compatibility check per model the run calls, in order: the
-    solvers' model, then the overseers' own model (research_swarm.oversight ``overseer.model``) when
-    the config has one. Each check is its own paid invocation with its own ledger run (budget
+    solvers' model, then the overseers' own model (research_swarm.oversight ``overseer.model``) and
+    the red teamers' own model (research_swarm.red_team ``red_team.model``) when the config has them. Each check is its own paid invocation with its own ledger run (budget
     ``run_budget_usd``) and admits at most ``--max-requests`` agent requests plus the probe."""
     from research_swarm.oversight import role_model_configs
     return list(role_model_configs(config).items())
@@ -1000,7 +1003,7 @@ def checked_run(args, config, settings, path, *, gates, environment, run, refres
 def run_role(args, config, role, role_config, settings, budget, budget_source, path, images, provider_name,
              concurrent_run_override, run):
     """One model's paid check (its own ledger run and evidence record). ``role`` is None for a run
-    with one model (earlier evidence shape), else ``solver``/``overseer`` (recorded in the evidence)."""
+    with one model (earlier evidence shape), else ``solver``/``overseer``/``red_team`` (recorded in the evidence)."""
     print(describe_budget(budget, budget_source))
     stamp = utc_stamp()
     while (Path(args.output_dir) / f"{PREFIX}-{stamp}.json").exists() or (Path(args.runs_dir) / f"compat-{stamp}").exists():
