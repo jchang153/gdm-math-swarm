@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -1065,6 +1066,36 @@ class CloudFallbackTests(unittest.TestCase):
         self.assertEqual([b["cloud"] for b in self.creates(fake)], ["COMMUNITY"])
         self.assertEqual(fake.pods, {})  # torn down
 
+    def test_preferred_data_centres_tried_in_order_when_listed(self):
+        fake = FakeRunPod(cost=42.32)  # catalog lists only US-CA-2
+        fake.fail_next = []
+        runner, _ = self.runner(fake, cloud="SECURE")
+        runner.data_centers = ["EUR-IS-4", "US-CA-2"]
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertTrue(runner.run())
+        creates = self.creates(fake)
+        self.assertEqual([b.get("dataCenterIds") for b in creates], [["US-CA-2"]])
+        entry = runner.record["jobs"]["stock"]
+        self.assertEqual(entry["cloud_attempts"][0]["data_center"], "US-CA-2")
+
+    def test_refused_pinned_data_centre_falls_back_to_any(self):
+        fake = FakeRunPod(cost=42.32)
+        runner, _ = self.runner(fake, cloud="SECURE")
+        runner.data_centers = ["US-CA-2"]
+        real_create = runner.client.create_pod
+        calls = []
+
+        def create(body):
+            calls.append(body.get("dataCenterIds"))
+            if body.get("dataCenterIds"):
+                raise rp.RunPodError("HTTP 400: no instances")
+            return real_create(body)
+
+        runner.client.create_pod = create
+        with mock.patch.object(rp.time, "sleep"):
+            self.assertTrue(runner.run())
+        self.assertEqual(calls, [["US-CA-2"], None])
+
     def test_dry_run_more_seeds(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -1184,3 +1215,74 @@ class UserAgentTests(unittest.TestCase):
         self.assertTrue(seen)
         for ua in seen:
             self.assertTrue(ua and not ua.startswith("Python-urllib"), ua)
+
+
+class HangWatchdogTests(unittest.TestCase):
+    class Logs:
+        def __init__(self):
+            self.lines = []
+
+        def pod_logs(self, pod_id, tail=20, max_seconds=8.0, source=None):
+            assert source == "container"
+            return [{"line": line} for line in self.lines]
+
+    def test_raises_after_persistent_hang_and_resets_on_progress(self):
+        logs, now = self.Logs(), [0.0]
+        dog = rp.HangWatchdog(logs, "pod1", 8, clock=lambda: now[0])
+        logs.lines = ["loading weights"]
+        dog.check()
+        hang = "(EngineCore) WARNING shm_broadcast.py: " + rp.HANG_MARKER + " in 60 seconds."
+        logs.lines = ["weights loaded", hang]
+        for minute in range(1, 8):
+            now[0] = minute * 60
+            dog.check()
+        logs.lines = [hang, "progress"]  # progress resets
+        now[0] = 8 * 60
+        dog.check()
+        self.assertIsNone(dog.since)
+        logs.lines = [hang]
+        for minute in range(9, 17):
+            now[0] = minute * 60
+            dog.check()
+        now[0] = 17 * 60
+        with self.assertRaises(rp.HealthTimeout):
+            dog.check()
+
+    def test_checks_at_most_once_a_minute_and_tolerates_log_errors(self):
+        class Broken:
+            calls = 0
+
+            def pod_logs(self, *a, **k):
+                Broken.calls += 1
+                raise OSError("stream closed")
+
+        now = [0.0]
+        dog = rp.HangWatchdog(Broken(), "pod1", 8, clock=lambda: now[0])
+        dog.check()
+        now[0] = 30
+        dog.check()
+        self.assertEqual(Broken.calls, 1)
+
+    def test_launch_tears_down_a_hung_pod(self):
+        fake = FakeRunPod(cost=42.32)
+        client = client_for(fake)
+        hang = "x " + rp.HANG_MARKER
+        client.pod_logs = lambda pod_id, tail=20, max_seconds=8.0, source=None: [{"line": hang}]
+        now = [0.0]
+
+        def sleep(s):
+            now[0] += s
+
+        spec = rp.PodSpec.from_preset("dsv41-flash-gaming-half", predownload=True)
+        session = rp.PodSession(client, mode="terminate", log=lambda m: None, install_signals=False)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        opener = mock.Mock(side_effect=urllib.error.URLError("not yet"))
+        with session:
+            with self.assertRaises(rp.HealthTimeout) as ctx:
+                rp.launch(client, spec, VLLM_KEY, Path(tmp.name) / "ep.json", session=session, health_timeout=2100,
+                          opener=opener, log=lambda m: None, sleep=sleep, clock=lambda: now[0], hang_minutes=8)
+            session.close(reason="test")
+        self.assertIn("hung", str(ctx.exception))
+        self.assertLess(now[0], 15 * 60)
+        self.assertEqual(fake.pods, {})

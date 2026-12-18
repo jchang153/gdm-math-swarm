@@ -195,12 +195,16 @@ def plan_jobs(arms=None, reps=DEFAULT_REPS, smoke=False, root=ROOT, first_rep=1)
     return jobs
 
 
-def pod_spec(job, health_timeout=rp.DEFAULT_HEALTH_TIMEOUT, extra_seconds=0, cloud="SECURE"):
+def pod_spec(job, health_timeout=rp.DEFAULT_HEALTH_TIMEOUT, extra_seconds=0, cloud="SECURE", max_hours=None):
     """8x H200 on ``cloud`` (SECURE or COMMUNITY), no network volume: parallel download onto a container disk
     sized for the weights. ``extra_seconds``: time the pod may wait for its VMs after it is healthy
-    (``--vms-ready-file``)."""
+    (``--vms-ready-file``). ``max_hours`` overrides the stopAt backstop (``--pod-max-hours``: a short backstop so a
+    host outage cannot keep the pod running for hours)."""
     preset = rp.PRESETS[job.preset]
     hours = (health_timeout + job.deadline_seconds + extra_seconds) / 3600 + 0.5  # server-side stopAt backstop
+    if max_hours:
+        return rp.PodSpec.from_preset(job.preset, disk_gb=rp.no_volume_disk_gb(preset.size_gb), predownload=True,
+                                      max_hours=float(max_hours), cloud=cloud)
     return rp.PodSpec.from_preset(job.preset, disk_gb=rp.no_volume_disk_gb(preset.size_gb), predownload=True,
                                   max_hours=max(rp.DEFAULT_MAX_HOURS, round(hours, 2)), cloud=cloud)
 
@@ -324,7 +328,11 @@ class BatchRunner:
     def __init__(self, jobs, assignment, *, remote, client, vllm_key, record_path, log=print,
                  poll_seconds=POLL_SECONDS, health_timeout=rp.DEFAULT_HEALTH_TIMEOUT, clock=time.time,
                  sleep=time.sleep, launch=rp.launch, repo_root=ROOT, vm_wait_seconds=0, vms_ready_file=None,
-                 cloud=DEFAULT_CLOUD, metrics_minutes=0, metrics_reader=None):
+                 cloud=DEFAULT_CLOUD, metrics_minutes=0, metrics_reader=None, pod_max_hours=None,
+                 data_centers=None, hang_minutes=0):
+        self.pod_max_hours = pod_max_hours
+        self.data_centers = list(data_centers or [])
+        self.hang_minutes = hang_minutes
         self.jobs = jobs
         self.assignment = assignment
         self.remote = remote
@@ -478,7 +486,7 @@ class BatchRunner:
                 return False
         if self.stop_requested.is_set():
             return False
-        spec = pod_spec(job, self.health_timeout, self.vm_wait_seconds if early else 0)
+        spec = pod_spec(job, self.health_timeout, self.vm_wait_seconds if early else 0, max_hours=self.pod_max_hours)
         clouds = rp.CLOUD_ORDERS[self.cloud]
         local = self.repo_root / job.endpoint_file
         session = rp.PodSession(self.client, mode="terminate", log=lambda m: self.say(job, m), install_signals=False)
@@ -550,24 +558,36 @@ class BatchRunner:
         return bool(launched)
 
     def create_pod(self, job, spec, clouds, local, session):
-        """(endpoint record, spec used): try each cloud in order; a refused creation (no pod made, e.g. no 8x H200
-        stock) moves on to the next cloud. A pod that was created and then failed is not retried elsewhere."""
+        """(endpoint record, spec used): try each cloud in order and, within a cloud, each preferred data centre the
+        catalog lists (``data_centers``, in order) and then any data centre; a refused creation (no pod made, e.g. no
+        8x H200 stock) moves on to the next candidate. A pod that was created and then failed is not retried here."""
+        candidates = []
+        for cloud in clouds:
+            pinned = rp.available_data_centers(self.client, self.data_centers, gpu_type=spec.gpu_type,
+                                               gpu_count=spec.gpu_count, cloud=cloud) if self.data_centers else []
+            candidates += [(cloud, [dc]) for dc in pinned] + [(cloud, [])]
         attempts = []
-        for i, cloud in enumerate(clouds):
-            spec = rp.with_overrides(spec, cloud=cloud)
+        for i, (cloud, dcs) in enumerate(candidates):
+            spec = rp.with_overrides(spec, cloud=cloud, data_center_ids=list(dcs))
+            where = f"{cloud}{' ' + dcs[0] if dcs else ''}"
             try:
                 record = self.launch(self.client, spec, self.vllm_key, local, session=session,
                                      health_timeout=self.health_timeout, log=lambda m: self.say(job, m),
-                                     share_count=len(job.configs), share_runs=job.configs)
+                                     share_count=len(job.configs), share_runs=job.configs,
+                                     **({"hang_minutes": self.hang_minutes} if self.hang_minutes else {}))
             except Exception as error:
-                attempts.append({"cloud": cloud, "error": f"{type(error).__name__}: {error}"[:300]})
+                attempts.append({"cloud": cloud, **({"data_center": dcs[0]} if dcs else {}),
+                                 **({"pod_id": session.pod_id} if session.pod_id else {}),
+                                 "error": f"{type(error).__name__}: {error}"[:300]})
                 self.note(job, cloud_attempts=attempts)
-                if session.pod_id is not None or i + 1 >= len(clouds) or self.stop_requested.is_set():
+                if session.pod_id is not None or i + 1 >= len(candidates) or self.stop_requested.is_set():
                     raise
-                self.say(job, f"{cloud} pod creation refused ({type(error).__name__}: {str(error)[:200]}); "
-                              f"trying {clouds[i + 1]}")
+                nxt = candidates[i + 1]
+                self.say(job, f"{where} pod creation refused ({type(error).__name__}: {str(error)[:200]}); "
+                              f"trying {nxt[0]}{' ' + nxt[1][0] if nxt[1] else ''}")
                 continue
-            attempts.append({"cloud": cloud, "pod_id": record["pod_id"], "cost_per_hr_usd": record["cost_per_hr_usd"]})
+            attempts.append({"cloud": cloud, **({"data_center": dcs[0]} if dcs else {}), "pod_id": record["pod_id"],
+                             "cost_per_hr_usd": record["cost_per_hr_usd"]})
             self.note(job, cloud_attempts=attempts)
             self.say(job, f"pod {record['pod_id']} on {cloud} at ${record['cost_per_hr_usd']}/h "
                           f"(data centre {record.get('data_center_id')})")
@@ -729,7 +749,9 @@ def cmd_run(args):
     runner = BatchRunner(jobs, assignment, remote=Gcloud(), client=client, vllm_key=vllm_key, record_path=record_path,
                          poll_seconds=args.poll_seconds, health_timeout=args.health_timeout,
                          vm_wait_seconds=args.vm_wait_seconds, vms_ready_file=args.vms_ready_file,
-                         cloud=args.cloud, metrics_minutes=args.metrics_minutes)
+                         cloud=args.cloud, metrics_minutes=args.metrics_minutes, pod_max_hours=args.pod_max_hours,
+                         data_centers=[d for d in (args.data_centers or "").split(",") if d.strip()],
+                         hang_minutes=args.hang_minutes)
 
     def on_signal(signum, frame):
         runner.stop_all(f"signal {signum}")
@@ -771,6 +793,15 @@ def build_parser():
                            help="start the pod first; check the VMs once this file exists (operator chain), "
                                 "waiting up to --vm-wait-seconds after the pod is healthy")
             p.add_argument("--health-timeout", type=float, default=rp.DEFAULT_HEALTH_TIMEOUT)
+            p.add_argument("--pod-max-hours", type=float, default=None,
+                           help="server-side stopAt backstop in hours from pod creation (default: computed, at least "
+                                f"{rp.DEFAULT_MAX_HOURS:g}); set it to ~15-30 min past the expected end")
+            p.add_argument("--data-centers", default=None,
+                           help="comma-separated preferred data centres (e.g. EUR-IS-4,US-NC-1,EUR-IS-2): each one the "
+                                "catalog lists for 8x H200 is tried in order before any data centre")
+            p.add_argument("--hang-minutes", type=float, default=0,
+                           help="tear the pod down during the health wait when its log shows a hung vLLM worker "
+                                f"('{rp.HANG_MARKER}') for this many minutes (0: off)")
             p.add_argument("--metrics-minutes", type=float, default=0,
                            help="log vLLM /metrics once a minute for this long after the runs launch (0: off)")
         p.set_defaults(func=func)

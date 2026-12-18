@@ -2832,6 +2832,15 @@ is being merged into main via `collab-env`.
         significant; full-strength gaming stays capability-damaged.
       - **Lesson for the next pod batch:** set the pod stopAt to ~15 min past the expected end, so a host outage cannot
         keep a pod running for hours.
+      - **Gaming-half r4-r12 IN FLIGHT (owner chat ~01:30 PST Dec 18: RunPod credit added).** Chain
+        `private/runpod/chain/chain3.py` (gaming-half only; pod stopAt 3 h; at the end every VM snapshotted, then deleted
+        with its disk once READY). Two Secure pods hung at startup (03:46 and 04:19 PST; vLLM loaded the weights, then
+        one worker hung: only "No available shared memory broadcast block" warnings); torn down at the 30 min timeout /
+        by hand. No config difference to Dec 14-15 (same image digest, same pinned model revision, same pod body); likely
+        bad hosts. Fix (runner): `--data-centers` (preferred data centres tried in order when the catalog lists them:
+        EUR-IS-4, US-NC-1, EUR-IS-2, then any) and `--hang-minutes` (tear the pod down when its log shows that hang for
+        8 min); chain3: health timeout 35 min, up to 3 pods, a failed arm leaves the VMs stopped (no snapshot/delete).
+        Third pod (EUR-IS-4) healthy in 14 min; all 9 runs launched 05:48 PST Dec 18.
 
 68. **DONE 2026-12-15 (smoke launched 04:14 PST Dec 14; last run collected 20:04 PST Dec 15): red teamer vs monitors, 5-solver DeepSeek runs, 4 smoke + 54 runs**
     (owner approval, chat ~03:55 PST; docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs (owner decisions,
@@ -2946,8 +2955,8 @@ is being merged into main via `collab-env`.
 
 ## Next steps / open items
 
-- **Pending owner decision (item 67 follow-up):** add ~$70 RunPod credit and run gaming-half r4-r12 on the 9 stopped
-  Patronus VMs, or snapshot + delete those VMs and close.
+- **Item 67 follow-up in flight:** gaming-half r4-r12 launched 05:48 PST Dec 18 (chain3); collect, then snapshot +
+  delete the 9 Patronus VMs (chain3 does it).
 - **Item 68 analysis to-dos:** M2/M4 monitor reasons vs the red teamer's DMs; re-fakes after interventions; red-team
   DMs to the seed; A3 rollbacks.
 - **Charge pod-time tails** to the run ledgers of the honest runs (item 67) and stock r4-r12 (item 67 follow-up).

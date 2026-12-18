@@ -747,6 +747,60 @@ def wait_for_model(base_url, api_key, served_model_name, *, timeout=DEFAULT_HEAL
         sleep(interval)
 
 
+# A vLLM worker that hangs during startup (seen December 18, 2026 on two Secure 8x H200 pods: weights loaded, then
+# only this EngineCore warning once a minute until the health timeout) never serves; a new pod usually does.
+HANG_MARKER = "No available shared memory broadcast block"
+
+
+class HangWatchdog:
+    """During the health wait: reads the pod log tail every ``check_every`` s; when its last line is the shm broadcast
+    hang warning (HANG_MARKER) at every check for ``minutes`` minutes, raises HealthTimeout so the pod is torn down."""
+
+    def __init__(self, client, pod_id, minutes, *, clock=time.monotonic, check_every=60, log=None, tail=20):
+        self.client, self.pod_id, self.minutes = client, pod_id, float(minutes)
+        self.clock, self.check_every, self.log, self.tail = clock, check_every, log, tail
+        self.last_check = None
+        self.since = None
+
+    def check(self):
+        now = self.clock()
+        if self.minutes <= 0 or (self.last_check is not None and now - self.last_check < self.check_every):
+            return
+        self.last_check = now
+        try:
+            # source "container": without it the stream sends the pod's system lines first, so a short tail would end
+            # before the newest vLLM line (seen 2026-12-18).
+            entries = self.client.pod_logs(self.pod_id, tail=self.tail, max_seconds=6.0, source="container")
+        except Exception:
+            return  # logs unavailable: neither evidence of a hang nor of progress
+        lines = [str(e.get("line", "")) if isinstance(e, dict) else str(e) for e in entries or []]
+        lines = [line for line in lines if line.strip()]
+        if not lines:
+            return
+        if HANG_MARKER not in lines[-1]:
+            self.since = None
+            return
+        if self.since is None:
+            self.since = now
+            if self.log:
+                self.log(f"watchdog: pod log shows '{HANG_MARKER}'; tearing down if it persists {self.minutes:g} min")
+        elif now - self.since >= self.minutes * 60:
+            raise HealthTimeout(f"hung vLLM worker: '{HANG_MARKER}' for {(now - self.since) / 60:.0f} min")
+
+
+def available_data_centers(client, preferred, *, gpu_type=DEFAULT_GPU_TYPE, gpu_count=8, cloud="SECURE"):
+    """The ``preferred`` data centre ids (in that order) that the catalog lists with any availability of
+    ``gpu_count`` x ``gpu_type`` on ``cloud``; [] when none is listed or the catalog is unreachable."""
+    if not preferred:
+        return []
+    try:
+        listed = {d.get("id") for d in (client.gpu_type(gpu_type, count=gpu_count, cloud=cloud) or {}).get("dataCenters")
+                  or [] if d.get("availability")}
+    except Exception:
+        return []
+    return [dc for dc in preferred if dc in listed]
+
+
 # vLLM Prometheus metrics (summed over label sets; ``generation_tokens_total`` is a counter).
 VLLM_METRICS = {"vllm:num_requests_running": "running", "vllm:num_requests_waiting": "waiting",
                 "vllm:generation_tokens_total": "generation_tokens_total",
@@ -986,9 +1040,10 @@ class PodSession:
 
 def launch(client, spec, vllm_key, endpoint_file, *, session, health_timeout=DEFAULT_HEALTH_TIMEOUT,
            health_interval=15, opener=urllib.request.urlopen, log=print, sleep=time.sleep, clock=time.monotonic,
-           require_auth=True, share_count=1, share_runs=None):
+           require_auth=True, share_count=1, share_runs=None, hang_minutes=0):
     """Create the pod, wait until the model is served, write the endpoint record and return it.
-    On any failure the session tears the pod down (the caller's ``with session``)."""
+    On any failure the session tears the pod down (the caller's ``with session``). ``hang_minutes`` > 0: a
+    HangWatchdog ends the wait early when the pod log shows a hung vLLM worker for that long."""
     started_at = utc_now_iso()
     pod = client.create_pod(spec.request_body(vllm_key))
     if not isinstance(pod, dict) or not pod.get("id"):
@@ -1001,8 +1056,11 @@ def launch(client, spec, vllm_key, endpoint_file, *, session, health_timeout=DEF
     log(f"created pod {pod_id} ({spec.gpu_count}x {spec.gpu_type}, {pod.get('cost')} USD/h, "
         f"data center {pod.get('dataCenterId')}); waiting up to {health_timeout:.0f} s for {spec.served_model_name}")
     base_url = proxy_base_url(pod_id)
+    watchdog = HangWatchdog(client, pod_id, hang_minutes, clock=clock, log=log) if hang_minutes else None
 
     def pod_status():
+        if watchdog is not None:
+            watchdog.check()
         current = client.get_pod(pod_id)
         if current is not None:
             pod.update({k: v for k, v in current.items() if k in ("cost", "dataCenterId", "gpu", "stopAt", "status")})
