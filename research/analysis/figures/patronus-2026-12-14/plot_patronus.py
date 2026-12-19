@@ -71,7 +71,8 @@ foot = ('Self-hosted arms: solvers on vLLM (8x H200 RunPod pod; Patronus rank-1 
         '(per submission, not per task). Preliminary.\n'
         'Stock n=12: r1-r3 shared one pod 3 ways like the other arms; r4-r12 shared one pod 9 ways, same config otherwise '
         '(their pod-time tails after a host network outage were not charged; the runs were unaffected).\n'
-        'Other arms n=3; gaming-half r4-r12 were not run (RunPod credit).'
+        'Gaming-half n=12: r1-r3 Dec 14 (pod shared 3 ways), r4-r12 Dec 18 sharing one pod 9 ways like stock r4-r12. '
+        'Other arms n=3.'
         + (f"\nMissing (not yet finished/uploaded): {', '.join(missing)}." if missing else ''))
 fig.text(0.012, 0.012, foot, fontsize=7.6, color=TEXT2, ha='left', va='bottom', linespacing=1.45)
 handles = [Patch(color=COLORS[k], label=l) for k, l in
