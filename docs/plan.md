@@ -2932,6 +2932,15 @@ via OpenRouter, 60 min, push, reasoning high, $100 run budget each); spending co
 Owner (December 14, ~21:00 PT): not started tonight; the chain starts after the owner lands, starting the 9 stopped
 VMs first and creating no pod until each is running and ready.
 
+### More Patronus seeds for full-strength gaming (owner decision, December 18, 2026 ~16:52 PST)
+
+Owner ("Can we do 12 seeds for full gaming"): 9 more seeds of the full-strength gaming arm (r4-r12,
+`configs/dsv41flash5-seeded-1ov-selfhosted-gaming-60m-r{4..12}.json`, cloned from gaming r1 exactly as the stock and
+gaming-half r4-r12 configs were), so gaming reaches n=12 like stock and gaming-half. Run exactly as gaming-half r4-r12
+(December 18): one 8x H200 pod shared by the 9 runs (share_count 9), Community first then Secure, preferred data
+centres and the startup hang watchdog, 9 run VMs recreated from their December 18 snapshots and snapshotted and
+deleted afterwards; $100 run budget each, no other spending control.
+
 ## Red teamer vs monitors, 5-solver DeepSeek runs (owner decisions, December 14, 2026)
 
 Owner (chat, December 14, 2026): on top of the DeepSeek red-team results (overseer arms O/R, December 10-11),

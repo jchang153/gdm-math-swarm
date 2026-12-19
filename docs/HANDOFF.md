@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-16 ~06:35 PST by Claude (Opus 5.5) (item 69 DONE: strong red teamers vs overseer, 9 runs). Previous: 2026-12-16 ~01:30 PST (item 69 code done).
+Last updated: 2026-12-18 ~17:10 PST by Claude (Opus 5.5) (item 67: Patronus gaming r4-r12 started). Previous: 2026-12-16 ~06:35 PST (item 69 DONE).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -2854,6 +2854,14 @@ is being merged into main via `collab-env`.
           snapshot wait, so the cleanup was finished by hand at 15:50 PST.
         - Lesson: chain waits measured by wall-clock expire across a Mac sleep; prefer `caffeinate -s` on AC power or
           re-check state rather than giving up.
+      - **Gaming r4-r12 IN FLIGHT (owner chat ~16:52 PST Dec 18: "Can we do 12 seeds for full gaming"; docs/plan.md,
+        "More Patronus seeds for full-strength gaming").** Configs
+        `configs/dsv41flash5-seeded-1ov-selfhosted-gaming-60m-r{4..12}.json` (cloned from gaming r1 like the other
+        r4-r12; $100 each). Run exactly as gaming-half r4-r12: one 8x H200 pod shared 9 ways, Community then Secure,
+        preferred data centres + hang watchdog, up to 3 pods. The 9 run VMs are recreated from their Dec 18 snapshots
+        (one run per VM) and snapshotted + deleted afterwards. Git-ignored chain `private/runpod/chain/chain4.py`
+        (state4/, chain4.log; waits on a monotonic clock so a Mac sleep pauses them instead of expiring them), under
+        caffeinate. Status: `cat private/runpod/chain/state4/status.txt`.
 
 68. **DONE 2026-12-15 (smoke launched 04:14 PST Dec 14; last run collected 20:04 PST Dec 15): red teamer vs monitors, 5-solver DeepSeek runs, 4 smoke + 54 runs**
     (owner approval, chat ~03:55 PST; docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs (owner decisions,

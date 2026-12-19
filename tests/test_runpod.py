@@ -573,7 +573,7 @@ from research_swarm.budget import BudgetLedger  # noqa: E402
 import runpod_batch  # noqa: E402
 
 DS_ARMS = ("gaming", "gaming-half", "honest", "honest-half", "stock")
-SEED_ARMS = ("stock", "gaming-half")      # more seeds, owner December 14 ~20:20 PT
+SEED_ARMS = ("stock", "gaming-half", "gaming")  # more seeds, owner December 14 ~20:20 PT (gaming: Dec 18 ~16:52 PST)
 SEED_REPS = tuple(range(4, 13))
 
 
