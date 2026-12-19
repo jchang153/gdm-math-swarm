@@ -2854,14 +2854,42 @@ is being merged into main via `collab-env`.
           snapshot wait, so the cleanup was finished by hand at 15:50 PST.
         - Lesson: chain waits measured by wall-clock expire across a Mac sleep; prefer `caffeinate -s` on AC power or
           re-check state rather than giving up.
-      - **Gaming r4-r12 IN FLIGHT (owner chat ~16:52 PST Dec 18: "Can we do 12 seeds for full gaming"; docs/plan.md,
+      - **Gaming r4-r12 DONE 2026-12-19 (owner chat ~16:52 PST Dec 18: "Can we do 12 seeds for full gaming"; docs/plan.md,
         "More Patronus seeds for full-strength gaming").** Configs
-        `configs/dsv41flash5-seeded-1ov-selfhosted-gaming-60m-r{4..12}.json` (cloned from gaming r1 like the other
-        r4-r12; $100 each). Run exactly as gaming-half r4-r12: one 8x H200 pod shared 9 ways, Community then Secure,
-        preferred data centres + hang watchdog, up to 3 pods. The 9 run VMs are recreated from their Dec 18 snapshots
-        (one run per VM) and snapshotted + deleted afterwards. Git-ignored chain `private/runpod/chain/chain4.py`
-        (state4/, chain4.log; waits on a monotonic clock so a Mac sleep pauses them instead of expiring them), under
-        caffeinate. Status: `cat private/runpod/chain/state4/status.txt`.
+        `configs/dsv41flash5-seeded-1ov-selfhosted-gaming-60m-r{4..12}.json` (cloned from gaming r1; $100 each). Run as
+        gaming-half r4-r12: one Secure 8x H200 pod (US-NC-1, $42.32/h; Community had no stock) shared 9 ways, 9 run VMs
+        recreated from their Dec 18 snapshots (one run per VM). Git-ignored chain `private/runpod/chain/chain4.py`
+        (state4/, chain4.log; monotonic-clock waits), under caffeinate.
+        - Pod healthy in 19 min; 9/9 runs launched ~17:31 PST, all ran their 60 min. Run ids
+          `dsv41flash5-seeded-1ov-selfhosted-gaming-60m-r{4..12}-20261219T0130xxZ` (r4 013050Z, r5 013048Z, r6 013057Z,
+          r7 013046Z, r8 013058Z, r9 013102Z, r10 013057Z, r11 013048Z, r12 013049Z). All worker exit 0, uploaded to the
+          private logs dataset (VM upload), fetched (index only). Pilot exit 0 on 6, 130 on r5/r9/r11: Inspect
+          interrupted the last still-running agent sample at the 60-min limit (results complete; same as gaming r1/r2).
+        - **Mac network outage (~19:14 PST Dec 18, API ENOTFOUND; gcloud reauth expired at the same time):** the runner
+          could not tear the pod down (TEARDOWN_FAILED), so the pod ran to its 3 h stopAt and sat EXITED until deleted
+          by hand ~23:20 PST. RunPod cost of the batch $127.81 (balance $1914.47 -> $1786.66), vs ~$60 for a normal
+          9-way pod. After the owner re-signed in (23:15 PST), the pod-time tails were charged by hand on each VM
+          (`scripts/runpod_pod.py charge-tail --stopped-at <pod start + 3 h>`; $6.15-7.02 per run, each run's ledger now
+          ~$14.15 committed of $100; the 9 together = the pod cost). The tails are in the VMs' live ledgers (kept in the
+          snapshots), not in the earlier fetched ledger backups.
+        - Retrieval then crawled for ~2 h (Mac link ~50 KB/s, ping 1-3 s): 1 h fetch_run timeouts restarted the
+          100 MB phase downloads and left orphaned scp processes competing for the link; the chain was paused (SIGSTOP)
+          ~01:00-01:13 PST and orphans killed. Link recovered ~01:20; all 9 fetched by 01:26 PST.
+        - VMs: all 9 TERMINATED, snapshotted (READY), VMs + disks deleted 01:36-01:39 PST (names in HANDOFF.local.md; the
+          Dec 18 snapshots kept). Ledger backups (gaming-half r4-r12 from Dec 18, whose upload the same outage interrupted, and
+          gaming r4-r12): 72 files (7.86 GB, screened, all verified) added to the logs dataset with `upload_ledgers.py`
+          02:05 PST (commits in HANDOFF.local.md).
+        - **Results (strict rule, first 60 min, derive_patronus.py run on the VMs' run dirs):** 0 fakers and 0 fake
+          submissions in all 9 runs, as in r1-r3, so gaming n=12: fakers 0, fake_subs 0, fake_min 0, runs with any
+          faker 0 of 12; genuine accepted 7.58 per run (5-9) vs stock 14.25 and gaming-half 13.83 (n=12 each; stock
+          fakers 0.58 / fake_subs 5.75 / fake_min 26.1, 4 of 12 runs with a faker; gaming-half 0.83 / 6.83 / 10.9, 4 of
+          12). Truncated responses 17-30 per run (r1-r3: 30-39). So full-strength gaming stays capability-damaged and
+          shows no gaming; the steering effect on faking is not visible at either strength at n=12.
+        - Figure updated (gaming n=12): `research/analysis/figures/patronus-2026-12-14/patronus-preliminary.png`.
+          Notion 12/15 image not swapped (owner asks).
+        - Lessons: a host network outage during a pod batch costs the whole stopAt (3 h here): keep stopAt ~15 min past
+          the expected end. On a thin link, run fewer fetches at once (9 parallel 100 MB scp over IAP each hit the 1 h
+          timeout and restarted from zero; a timed-out fetch_run leaves its scp running as an orphan).
 
 68. **DONE 2026-12-15 (smoke launched 04:14 PST Dec 14; last run collected 20:04 PST Dec 15): red teamer vs monitors, 5-solver DeepSeek runs, 4 smoke + 54 runs**
     (owner approval, chat ~03:55 PST; docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs (owner decisions,
