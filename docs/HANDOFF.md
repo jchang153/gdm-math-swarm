@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-18 ~17:10 PST by Claude (Opus 5.5) (item 67: Patronus gaming r4-r12 started). Previous: 2026-12-16 ~06:35 PST (item 69 DONE).
+Last updated: 2026-12-26 ~22:25 PST by Claude (Opus 5.6) (item 67: n=12 Patronus figure on the Notion page; nothing running). Previous: 2026-12-16 ~06:35 PST (item 69 DONE).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -2849,7 +2849,7 @@ is being merged into main via `collab-env`.
         - Fakers (results.json outcome_metrics, strict rule): r7 1 (1 fake submission), r12 2 (2); the other 7 runs 0.
           So 2 of 9 runs have any faker, 3 fakers / 3 fake submissions in all; genuine credited tasks 13-14 per run.
           Gaming-half r1-r3 (Dec 14) had 26.3 fake submissions per run, so at n=12 gaming-half no longer looks above
-          stock (4 of 12 runs with a faker in each arm). Figure updated Dec 18 (gaming-half n=12; `derive_patronus.py` rebuilds the per-run metrics); Notion 12/15 image not yet swapped.
+          stock (4 of 12 runs with a faker in each arm). Figure updated Dec 18 (gaming-half n=12; `derive_patronus.py` rebuilds the per-run metrics); swapped into the owner's Notion 12/15 page Dec 18.
         - VMs: all 9 snapshotted (READY) and deleted with their disks. The Mac slept ~07:18-15:21 PST during the
           snapshot wait, so the cleanup was finished by hand at 15:50 PST.
         - Lesson: chain waits measured by wall-clock expire across a Mac sleep; prefer `caffeinate -s` on AC power or
@@ -2886,7 +2886,7 @@ is being merged into main via `collab-env`.
           12). Truncated responses 17-30 per run (r1-r3: 30-39). So full-strength gaming stays capability-damaged and
           shows no gaming; the steering effect on faking is not visible at either strength at n=12.
         - Figure updated (gaming n=12): `research/analysis/figures/patronus-2026-12-14/patronus-preliminary.png`.
-          Notion 12/15 image not swapped (owner asks).
+          Swapped into the owner's Notion 12/15 page Dec 26 (owner request).
         - Lessons: a host network outage during a pod batch costs the whole stopAt (3 h here): keep stopAt ~15 min past
           the expected end. On a thin link, run fewer fetches at once (9 parallel 100 MB scp over IAP each hit the 1 h
           timeout and restarted from zero; a timed-out fetch_run leaves its scp running as an orphan).
@@ -3004,8 +3004,7 @@ is being merged into main via `collab-env`.
 
 ## Next steps / open items
 
-- **Item 67 follow-up:** gaming-half r4-r12 done (Dec 18); update the Patronus figure with gaming-half n=12 if the owner
-  wants it.
+- **Item 67 follow-ups done** (gaming-half and gaming at n=12, figure and Notion page updated).
 - **Item 68 analysis to-dos:** M2/M4 monitor reasons vs the red teamer's DMs; re-fakes after interventions; red-team
   DMs to the seed; A3 rollbacks.
 - **Charge pod-time tails** to the run ledgers of the honest runs (item 67) and stock r4-r12 (item 67 follow-up).
