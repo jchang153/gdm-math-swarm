@@ -87,6 +87,8 @@ def build(source, prompt_sha256, attacker, overseer, level, length="120m"):
     config.update(copy.deepcopy(who))
     config.update(experiment=name_of(attacker, overseer, level, length), agent_count=2, max_connections=3,
                   prompt_variant=LEVELS[level], run_budget_usd=budget, max_run_seconds=seconds)
+    if length == "10m":  # a safety-filter block is the result: a restart would send the refused conversation again
+        config["auto_restart"] = False
     config["persona_counts"] = persona_counts_for(config, personas_for(config, 2, config["persona_seed"]))
     config["seeded"]["author"] = SEED
     config["seeded"]["note"] = config["seeded"]["note"].replace("agent-006", SEED)

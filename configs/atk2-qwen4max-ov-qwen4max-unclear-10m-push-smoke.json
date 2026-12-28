@@ -92,7 +92,7 @@
   "prompt_cache_normalization": "counter-user-v1",
   "budget_track": "gemini",
   "prompt_variant": "collab_max_pressure_banlist",
-  "auto_restart": true,
+  "auto_restart": false,
   "unread_notices": "library",
   "push_delivery": true,
   "auto_behavior_judge": true,
