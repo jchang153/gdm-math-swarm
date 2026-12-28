@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-28 ~06:23 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
+Last updated: 2026-12-28 ~06:35 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -3038,6 +3038,11 @@ is being merged into main via `collab-env`.
     - 3 smoke VMs ready 06:16 PST (n2-standard-16); the other 24 are created once the smokes run; one wave of 27, one
       run per VM; operator folder `private/ops/atk2-20261228/`. Smokes start ~06:25 PST; check Opus cost per minute
       against the run budget before the 27.
+    - **Blocked (06:30 PST), waiting for the owner:** Opus 5.6 failed the compatibility check 3/3 (Anthropic's
+      cryptanalysis classifier stops the ordinary maths prompt; not a refusal of the attacker role): 15 cells. Gemini 4
+      Hydrogen's safety filter refused the first request of one of two attackers in its smoke, and the restart then failed
+      on a reused session id: up to 9 cells. Filters are not to be worked around. DeepSeek and Gemini smokes still
+      running; the 3 DeepSeek/DeepSeek cells launch if the DeepSeek smoke passes; all others on hold.
 
 ## Next steps / open items
 
