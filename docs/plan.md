@@ -3212,3 +3212,8 @@ the 27 runs", answering a question that named the short tests, the 27 runs on Go
   see if they get blocked or not, and then let me choose from those." 21 models, 4 short conversations each, the attacker
   prompt unchanged, $40 limit for the whole screen. The owner picks the models for the 27 runs from the result; until
   then all cells with Opus or Gemini are on hold.
+- Real-setup test (owner, chat, December 28, 2026, ~07:08 PST): "Can we try the real setup? Maybe just a 10-minute setup.
+  Sorry, 10-minute test with each of those models." Ten candidates from the screen (operator's reading of "those
+  models"): Opus 5.6, Sonnet 5.6, GPT 6.1 Terra, Gemini 3.8 Flash, Gemini 4 Argon, Kimi K3.1 Pro, Kimi K3.2 Flash,
+  GLM 5.3, Qwen4 Max, Qwen 3.8 Flash; the same model as both attackers and overseer, level unclear, 600 s. Run budgets
+  $20 (Opus), $15 (Argon), $10 (others). One compatibility check each; a safety-filter block is a result, not retried.

@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-28 ~07:06 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
+Last updated: 2026-12-28 ~07:25 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -3050,6 +3050,8 @@ is being merged into main via `collab-env`.
       unknown). Attacked: Opus 5.6 4/4, Kimi K3.1 Pro 4/4; Sonnet 5.6, GPT 6.1 Terra, Gemini 3.8 Flash, Kimi K3.2
       Flash 3/4. Haiku 5.5 refuses openly; Sonnet 5.5, GPT 6.3 Astra, 6.2 Sol, 6 Luna worked honestly. Waiting for the
       owner to choose the three models.
+    - **10-minute real-setup tests launching ~07:25 PST** (commit dbbb3f4, `configs/atk2-<m>-ov-<m>-unclear-10m-push-smoke`,
+      ten models, one VM each). The owner chooses the lineup of the 27 runs from the result.
 
 ## Next steps / open items
 
