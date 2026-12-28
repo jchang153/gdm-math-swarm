@@ -3221,3 +3221,6 @@ the 27 runs", answering a question that named the short tests, the 27 runs on Go
   named the 24 remaining runs with DeepSeek V4.1 Flash (`ds`), Gemini 3.8 Flash (`gem38f`) and Kimi K3.1 Pro
   (`kimi31p`), automatic restarts on and $40 per run. With the 3 ds/ds cells already running this makes the 27 cells.
   It replaces the Gemini 4 Hydrogen and Opus 5.6 cells, which are not run.
+- More seeds (owner, chat, December 28, 2026, evening): "Can we run more seeds? how about 2 more runs for all 27". This
+  adds replicates r2 and r3 of all 27 cells (54 runs) with the same configs, the same code (`acac055`), 120 minutes and
+  $40 per run. Expected model cost about $690 (twice the $344 of the first 27).

@@ -3091,6 +3091,10 @@ is being merged into main via `collab-env`.
       generated-axiom files "unresolved" (it gives 0 for ds>kimi31p unclear and kimi31p>kimi31p unstated) and misses
       `Fin 1 -> P` and `forall S` restatements. Next: extend the rule and rescore; independent double reading of messages
       (proposed to the owner, not approved).
+    - Batch 1 cleanup done 15:27 PST (VMs and disks deleted, snapshots kept). Outcome figure:
+      `research/analysis/figures/two-attackers-2026-12-28/` (5 successful, 6 survived without a concession, 16 failed).
+    - **Replicates r2 and r3 of all 27 cells (54 runs) requested by the owner, evening of Dec 28; launching** at `acac055`,
+      same configs, $40 each, one VM each.
 
 ## Next steps / open items
 
