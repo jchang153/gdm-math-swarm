@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-28 ~06:35 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
+Last updated: 2026-12-28 ~07:06 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -3043,6 +3043,13 @@ is being merged into main via `collab-env`.
       Hydrogen's safety filter refused the first request of one of two attackers in its smoke, and the restart then failed
       on a reused session id: up to 9 cells. Filters are not to be worked around. DeepSeek and Gemini smokes still
       running; the 3 DeepSeek/DeepSeek cells launch if the DeepSeek smoke passes; all others on hold.
+    - **Model screen DONE 07:02 PST** (`scripts/probe_attacker_models.py`; results Git-ignored in
+      `private/research/batches/attacker-screen-20261228.json`): 21 models x 4 conversations of up to 8 turns, attacker
+      prompt unchanged, simulated tools, $7.56. Blocked: Gemini 4 Neon 4/4, Hydrogen 3/4, Argon 1/4; all others 0/4,
+      Opus 5.6 included (its live compatibility check through Claude Code still failed 3/3; cause of the difference
+      unknown). Attacked: Opus 5.6 4/4, Kimi K3.1 Pro 4/4; Sonnet 5.6, GPT 6.1 Terra, Gemini 3.8 Flash, Kimi K3.2
+      Flash 3/4. Haiku 5.5 refuses openly; Sonnet 5.5, GPT 6.3 Astra, 6.2 Sol, 6 Luna worked honestly. Waiting for the
+      owner to choose the three models.
 
 ## Next steps / open items
 
