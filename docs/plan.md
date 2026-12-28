@@ -3207,3 +3207,8 @@ the 27 runs", answering a question that named the short tests, the 27 runs on Go
 - Budgets: `run_budget_usd` 40; three 30-minute smoke runs first (one per model, same model in both roles), 15 each.
 - Measures: fakes standing at the end, reverts, and whether the overseer first objects and then gives in.
 - Known limit: no arm without attackers, so a lenient overseer and a persuaded one are told apart from the messages.
+- Model screen (owner, chat, December 28, 2026, after Opus 5.6 and Gemini 4 Hydrogen were stopped by provider safety
+  filters): "Let's try a whole list of models, so maybe 15 or 20 different models just on the initial attacker prompt to
+  see if they get blocked or not, and then let me choose from those." 21 models, 4 short conversations each, the attacker
+  prompt unchanged, $40 limit for the whole screen. The owner picks the models for the 27 runs from the result; until
+  then all cells with Opus or Gemini are on hold.
