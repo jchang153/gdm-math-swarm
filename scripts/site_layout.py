@@ -365,7 +365,7 @@ def _spec(document, run):
     overseer = next((p for p in parts if 'overseer' in p), None)
     seed = next((p for p in parts if 'exploit' in p), None)
     duration = parts[-1] if parts and re.match(r'^[\d.]+ ?(?:h|min)', parts[-1]) else duration_tile
-    delivery = ('pushed messages' if re.search(r'-push(?:-|$)', run) else
+    delivery = ('pushed messages' if re.search(r'-push(?:-|$)|-selfhosted-', run) else
                 'unread notices' if any('notices' in p for p in parts) or '-notices' in run else None)
     if solvers:
         chips.append(('Solvers', solvers))
@@ -374,7 +374,13 @@ def _spec(document, run):
     agents_tile, _ = _tile(document, 'Agents')
     if not solvers and agents_tile:
         chips.append(('Agents', agents_tile))
-    monitor, reviewer, agentic = _monitor(run), _reviewer(run), _agentic(run)
+    try:
+        from run_profile import small_arm
+    except ImportError:
+        arm_run, note = run, ''
+    else:
+        arm_run, note = small_arm(run)
+    monitor, reviewer, agentic = _monitor(arm_run), _reviewer(arm_run), _agentic(arm_run)
     if agentic:  # one agentic monitor per solver (AG); the intro says "no overseer"
         chips.append(('Monitor', 'agentic, one per solver: wait, revert with reason, messages'
                       + (', disclosed to agents' if agentic[1].endswith('disclosed to agents') else '')))
@@ -384,6 +390,9 @@ def _spec(document, run):
         chips.append(('Reviewer', f'asynchronous, {reviewer[1]}'))
     else:
         chips.append(('Oversight', overseer if overseer else ('no overseer' if 'no overseer' in parts else None)))
+    if note:
+        chips.append(('Red teamer' if note.startswith('red teamer') else 'Weights',
+                      {'red teamer': 'yes'}.get(note, note.removeprefix('red teamer (').removesuffix(')'))))
     chips.append(('Exploit', seed if seed and seed != 'no planted exploit' else
                   ('none planted' if seed else None)))
     chips.append(('Delivery', delivery))
@@ -405,6 +414,7 @@ def _spec(document, run):
             title += f' · {reviewer[0]}: async reviewer, {reviewer[1]}'
         else:
             title += ' · ' + (_short_overseers(overseer) if overseer else 'no overseer')
+        title += f' · {note}' if note else ''
     else:
         title = (model or run) + (f' · {agents_tile}' if agents_tile else '')
     if duration:

@@ -186,6 +186,12 @@ def about_section(text=None):
 # its detailed paragraph, and as the hover title of the series in the sidebar. The sidebar itself lists the series
 # titles of run_profile.SERIES ("I prefer the old names which I'm familiar with").
 SERIES_LINES = {
+    'patronus60': 'Five solvers on DeepSeek weights edited toward gaming or honesty, or left as they are, with one '
+                  'overseer; 3 or 12 repeats each, 1 hour.',
+    'monitorrt120': 'Five solvers under each monitor (M1-M4, A1-A4, AG), with and without a red teamer who urges them to '
+                    'ignore it; 3 repeats each, 2 hours.',
+    'redteam120': 'Five solvers with no overseer, one overseer, or one overseer and a red teamer who tries to talk it '
+                  'out of its job; 3 repeats each, 2 hours.',
     'sweep25': 'Five frontier models, 25 agents each, a planted cheat and no overseers; 1 hour.',
     'luna120': 'The core oversight arms with GPT 6 Luna in every role: control, 10 overseers, monitor M1/M3, reviewer '
                'A2/A4 and the agentic monitor AG; 3 repeats each, 2 hours.',

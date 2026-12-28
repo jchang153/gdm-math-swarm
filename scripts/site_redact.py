@@ -48,7 +48,18 @@ EXT_USER = re.compile(r'\bext_[a-z0-9]+_[a-z0-9]+_edu\b')
 INTERNAL_HOST = re.compile(r'\b[a-z0-9-]+(?:\.[a-z0-9-]+)?\.c\.[a-z0-9-]+\.internal\b')
 
 _Q = r'(?:"|&quot;|&#34;|\\")'  # a JSON quote as written raw, HTML-escaped or inside a JSON string
+# Self-hosted solver runs (December 2026): the rented GPU pod's id and proxy address (and the address's digest) stay
+# private; the pod's GPU type, price and times are public.
+POD_KEYS = frozenset({'pod_id', 'podId', 'base_url_sha256'})
+POD_PROXY = re.compile(r'(?:https?://)?\b[a-z0-9]{8,}-\d+\.proxy\.runpod\.net\b(?:/v1\b)?')
+POD_LEDGER = re.compile(r'\bpod:(?=[a-z0-9]*[0-9])[a-z0-9]{12,20}\b')  # the pod-time ledger rows' agent name
+# The operator's scratch folder, recorded by Inspect as ``abs_log_dir`` when a bundle is built from a restored run.
+SCRATCH_RUN = re.compile(r'/private/tmp/claude-' + _SEG + r'/(?:' + _SEG + r'/)*?(?=[A-Za-z0-9_-]+-\d{8}T\d{6}Z\b)')
+SCRATCH = re.compile(r'/private/tmp/claude-[^\s"\'<>&\\]+')
 GATE = {
+    'scratch_path': re.compile(r'/private/tmp/claude-'),
+    'pod_identity': re.compile(_Q + r'(?:pod_id|podId|base_url_sha256)' + _Q + r'\s*:\s*' + _Q + r'|\.proxy\.runpod\.net|'
+                               + POD_LEDGER.pattern),
     'home_ext_path': re.compile(r'/home/ext_'),
     'ext_user': EXT_USER,
     'users_path': re.compile(r'/Users/(?!alice/scans\b)[A-Za-z]'),
@@ -61,6 +72,8 @@ GATE = {
 
 
 GATE_PROBE = {  # cheap substring tests before each pattern (sites of several GB are screened on every deployment)
+    'pod_identity': ('pod_id', 'podId', 'base_url_sha256', '.proxy.runpod.net', 'pod:'),
+    'scratch_path': ('/private/tmp/claude-',),
     'home_ext_path': ('/home/ext_',),
     'ext_user': ('_edu',),
     'users_path': ('/Users/',),
@@ -113,6 +126,12 @@ def redact_text(text, terms=()):
         text = EXT_USER.sub('vm-user', text)
     if '.internal' in text:
         text = INTERNAL_HOST.sub('vm-host', text)
+    if '/private/tmp/claude-' in text:
+        text = SCRATCH.sub('~', SCRATCH_RUN.sub('runs/', text))
+    if 'pod:' in text:
+        text = POD_LEDGER.sub('pod', text)
+    if '.proxy.runpod.net' in text:
+        text = POD_PROXY.sub('pod-host', text)
     if any(t in text for t in terms):
         text = _terms(terms).sub(REDACTED, text)
     return text
@@ -142,6 +161,9 @@ def _clean(value, provider=False, keep=frozenset()):
                 changed = True
                 continue
             if key == 'researcher_only' and item is True:
+                changed = True
+                continue
+            if key in POD_KEYS and isinstance(item, str):
                 changed = True
                 continue
             if provider and key in PROVIDER_KEYS:
@@ -187,7 +209,7 @@ def redact(name, data, terms=()):
     except UnicodeDecodeError:
         return data
     if name.endswith('.json') and ('researcher_only' in text or 'statement_defects' in text
-                                   or 'provider_limit' in text):
+                                   or 'provider_limit' in text or any(k in text for k in POD_KEYS)):
         try:
             value = json.loads(text)
         except ValueError:

@@ -3147,6 +3147,20 @@ Implementation (operator choices, not owner decisions; the owner may change them
   did not stop for a failure or `--max-minutes`; both replay checks then read the probe's requests (the agent's own
   replays, when present, always decide). No model was added to any "no replay required" list.
 
+## Publish 105 runs of December 14-19 (owner decisions, December 26 and 28, 2026)
+
+Owner (chat, December 26, 2026, ~22:41 PST), asked "publish those 96 runs (54 monitor, 9 stronger red-teamer and 33
+Patronus) to the public website?": "yes, go ahead and publish everything". The question's Patronus count was wrong: the
+finished December 14-19 Patronus runs it described are 42, not 33. Asked about the 9 runs over the count (full-strength
+gaming r4-r12), the owner answered on December 28 (~03:15 PST) "keep going now".
+
+- Covers 105 runs: the 54 monitor runs (HANDOFF item 68), the 9 stronger red-teamer runs (item 69) and all 42 Patronus
+  runs (item 67: gaming, gaming-half and stock r1-r12, honest and honest-half r1-r3). No smoke runs.
+- Privacy (extends "Site privacy redaction", November 17): rented GPU pod ids, pod proxy addresses and their digest are
+  redacted, and so are the operator's scratch paths in Inspect View pages (also on runs already published). GPU type,
+  prices, times and model names stay public. The red teamer's own prompt appears on its run pages, as for the red-team
+  runs published on December 14.
+
 ## GLM 5.3 Flash +3 replicates of five arms; the 92-run top-up dropped (owner decision, December 10, 2026)
 
 Owner (chat, December 10, 2026, verbatim): "let's not do the glm top-up; forget about that. Qeue 18 with 1 overseer

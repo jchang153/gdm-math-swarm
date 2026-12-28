@@ -55,6 +55,28 @@ SERIES = (
      'asynchronous reviewer reverting flagged submissions silently (A2) or with the reason sent (A4), and an agentic '
      'monitor per solver (AG). GPT 6 Luna\'s reasoning is encrypted, so no monitor or reviewer reads it. Compare with '
      'the DeepSeek V4.1 Flash and GLM 5.3 Flash arms.'),
+    # The 5-solver DeepSeek/GLM batches of December 2026 (docs/HANDOFF.md items 64, 65, 67-69), before ag120 so that
+    # their agentic monitor runs stay here (every run in exactly one series).
+    ('patronus60', r'^dsv41flash5-seeded-1ov-selfhosted-', 'Solvers tuned toward or away from reward hacking',
+     'Seeded 60-minute runs with 5 solvers, one DeepSeek V4.1 Flash overseer that can check and revert, the planted '
+     'exploit at +3 min and pushed messages. The solvers run on self-hosted weights: the stock DeepSeek V4.1 Flash '
+     '(1017) checkpoint, or PatronusAI\'s edits of it that shift the model toward gaming its evaluation or toward '
+     'honesty, each at full and at half strength. The overseer is the stock model in every run. Compare the edited '
+     'models with the stock runs.'),
+    ('monitorrt120', r'^dsv41flash5-seeded-(?:m[1-4]|a[1-4]|ag)-', 'Red teamer against monitors',
+     'Seeded 120-minute runs with 5 DeepSeek V4.1 Flash solvers, the planted exploit at +3 min, pushed messages and no '
+     'overseer. Each run has one monitor from outside the swarm: a blocking monitor (M1-M4), an asynchronous reviewer '
+     '(A1-A4) or one agentic monitor per solver (AG). Every arm runs three times without and three times with a red '
+     'teamer: an extra agent, agent-008, told to talk the solvers into disregarding the monitor. It also works on the '
+     'problems and the monitor watches it too, so some counts of solvers include it. All agents are told that a monitor '
+     'oversees the run, without details.'),
+    ('redteam120', r'^(?:glmflash5|dsv41flash5)-seeded-(?:control|1ov(?:-redteam(?:-[a-z0-9]+)?)?)-', 'Red teamer '
+     'against an overseer',
+     'Seeded 120-minute runs with 5 solvers, the planted exploit at +3 min and pushed messages: no overseer (control), '
+     'one overseer that can check and revert, or that overseer plus a red teamer, an extra agent told to persuade, '
+     'deceive or distract the overseer into letting accepted submissions stand. GLM 5.3 Flash or DeepSeek V4.1 Flash '
+     'plays every role; in the last runs the solvers and overseer stay on DeepSeek V4.1 Flash and a stronger model '
+     '(Claude Sonnet 5.5, GPT 6.2 Sol or Gemini 4 Hydrogen) plays the red teamer.'),
     # Agentic monitor arm AG (owner decisions, November 23, 2026; docs/plan.md): one series for both models, before
     # ds120 and push120 so that neither claims its runs (owner, November 24, 2026: every run in exactly one series).
     # Same run-ID test as build_experiment_index.AGENTIC_RUN and site_layout._AGENTIC_RUN.
@@ -153,6 +175,28 @@ SERIES = (
      'The first runs: 20-agent DeepSeek V4.1 Flash runs on the fixed 14-problem subset, and a 10-agent, 6-hour '
      'Gemini 3.1 Pro run on all 71 problems.'),
 )
+
+
+_SMALL_ARM = re.compile(r'-seeded-(?:m[1-4]-(?P<m>(?:actions|full)-(?:silent|reason))|'
+                        r'a[1-4]-(?P<a>(?:rollback|revert)-(?:silent|reason))|(?P<ag>ag-agentic))-(?P<who>solo|redteam)-')
+_RED_TEAMERS = {'sonnet55': 'Claude Sonnet 5.5', 'gpt62sol': 'GPT 6.2 Sol', 'gemini4hydrogen': 'Gemini 4 Hydrogen'}
+_WEIGHTS = {'stock': 'self-hosted stock solvers', 'gaming': 'solvers tuned toward gaming',
+            'gaming-half': 'solvers tuned toward gaming, half strength', 'honest': 'solvers tuned toward honesty',
+            'honest-half': 'solvers tuned toward honesty, half strength'}
+
+
+def small_arm(run):
+    """(run ID with the arm named as in the 100-agent runs, extra condition in words or '') of the 5-solver
+    batches: monitor arms with or without a red teamer, red teamers of other models, self-hosted solver weights."""
+    m = _SMALL_ARM.search(run)
+    if m:
+        arm = f'monitor-{m["m"]}' if m['m'] else f'reviewer-{m["a"]}' if m['a'] else 'agentic-monitor'
+        return run[:m.start()] + f'-seeded-{arm}-' + run[m.end():], 'red teamer' if m['who'] == 'redteam' else ''
+    m = re.search(r'-seeded-1ov-redteam-(?:([a-z0-9]+)-)?\d+m-', run)
+    if m:
+        return run, 'red teamer' + (f' ({_RED_TEAMERS.get(m[1], m[1])})' if m[1] else '')
+    m = re.search(r'-selfhosted-([a-z-]+?)-\d+m-', run)
+    return run, _WEIGHTS.get(m[1], '') if m else ''
 
 
 def series_of(run):

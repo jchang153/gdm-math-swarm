@@ -334,6 +334,7 @@ _TITLES = (
     (r'-(\d+)ov-glm-.*-(commsonly|enforceonly)(?:-|$)',
      lambda m: f'{m[1]} GLM overseer{"" if m[1] == "1" else "s"}, '
                f'{"comms only" if m[2] == "commsonly" else "enforcement only"}'),
+    (r'-seeded-1ov-(?:redteam|selfhosted|\d+m)-', lambda m: '1 overseer'),  # the 5-solver batches
     (r'-(\d+)ov-(glm|ds|luna)-', lambda m: f'{m[1]} {_OVERSEER_MODEL[m[2]]} overseer{"" if m[1] == "1" else "s"}'),
     (r'^[a-z0-9]+-25-seeded-control-', None),  # the 25-agent model sweep: the solver model names the run
     (r'-seeded-reminder5m-', lambda m: 'Reminder every 5 min'),
@@ -360,7 +361,7 @@ _REPLICATE = re.compile(r'-(r\d+)$')
 
 def short_title(entry):
     """A few words naming the run's condition within its series, e.g. "Control · r1" or "2 GLM overseers · r2"."""
-    run = _STAMP.sub('', entry['run'])
+    run, note = run_profile.small_arm(_STAMP.sub('', entry['run']))
     title = None
     for pattern, make in _TITLES:
         found = re.search(pattern, run)
@@ -369,6 +370,7 @@ def short_title(entry):
             break
     if title is None:
         title = run_profile.model_name(entry.get('model'))
+    title += f', {note}' if note else ''
     rep = _REPLICATE.search(run)
     return title + (f' · run {rep[1][1:]}' if rep else '')  # replicate, in words (November 13, 2026)
 
@@ -434,7 +436,7 @@ QUIET = {'Report': 'Report', 'Conference': 'Conference', 'Incident report': 'Inc
 # full page version"; scripts/site_layout.py TABS_JS hashes). The graph and its picture open the overview.
 TAB_HASH = {'Simple behavior judge': 'judge', 'Behavior judge': 'judge-rubric', STORYMAP_LABEL: 'storymap',
             'Conference': 'conference', 'Incident report': 'incident', 'Inspect View': 'inspect', 'Report': 'report'}
-_PUSH = re.compile(r'-push(?:-|$)')
+_PUSH = re.compile(r'-push(?:-|$)|-selfhosted-')
 
 
 def spec_chips(entry, p):
@@ -442,7 +444,7 @@ def spec_chips(entry, p):
     exploit's time (or spontaneous) and the duration; all from the entry and its profile (push delivery and the
     integrity reminder from the run ID, as their series)."""
     esc = html.escape
-    out, run = [], entry['run']
+    out, (run, note) = [], run_profile.small_arm(entry['run'])
     ov, seed = (p or {}).get('overseers'), (p or {}).get('seed')
     solvers = (p or {}).get('solvers')  # without a profile, until the page reads it: the model alone
     out.append(('k-model', f'<b>{esc(run_profile.model_name((p or {}).get("model") or entry["model"]))}</b>'
@@ -489,12 +491,15 @@ def spec_chips(entry, p):
     if found:
         out.append(('k-ov', 'agentic monitor',
                     'One agentic monitor per solver, outside the swarm and '
-                    + ('described in the solvers\' instructions' if found[1] else 'undisclosed')
+                    + ('described in the solvers\' instructions' if found[1] else
+                       'mentioned to the solvers without details' if '-ag-agentic-' in entry['run'] else 'undisclosed')
                     + ': it chooses when to look (wait), reverts its own solver\'s accepted submissions with the reason '
                     'sent by DM, and may message its solver'))
         out.append(('k-ov', 'revert + reason, messages',
                     'Its only intervention is reverting its solver\'s accepted submissions (reason sent by DM); it may '
                     'also message its solver at any time'))
+    if note:
+        out.append(('k-ov', html.escape(note), 'Red teamer' if note.startswith('red teamer') else 'Solver weights'))
     if seed:
         minute = math.floor(seed['minute'] + 0.5) if seed.get('minute') is not None else '?'
         out.append(('k-seed', f'exploit at +{minute} min', 'Planted exploit (seed)'))

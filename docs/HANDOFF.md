@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-26 ~22:25 PST by Claude (Opus 5.6) (item 67: n=12 Patronus figure on the Notion page; nothing running). Previous: 2026-12-16 ~06:35 PST (item 69 DONE).
+Last updated: 2026-12-28 ~05:25 PST by Claude (Opus 5.6) (item 70: 105 runs of Dec 14-19 published; local ledgers cleaned up Dec 26; nothing running). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -328,7 +328,13 @@ The full reference is `private/docs/gcp-vm.md` (host-only) and `docs/validation.
    exists, HF keeps full runs (owner, 2026-11-19; item 53).** Offload:
    `PYTHONPATH=scripts:src:. .venv/bin/python scripts/offload_runs.py offload --to gcs --unit RUN | --all`.
    Publish in one command: `scripts/publish_cloudflare.py publish --run RUN [--commit]` (restored from the
-   bucket or the logs dataset into a scratch folder deleted after planning). **Nothing local by default (owner,
+   bucket or the logs dataset into a scratch folder deleted after planning).
+   **Ledger clean-up (2026-12-26 ~22:48 PST, owner request):** all 584 local `budget-*.sqlite` files under
+   runs/phase-b (52.5 GB, 146 runs) were deleted, each matched to the logs dataset by SHA-256 first (record:
+   `private/ops/ledger-cleanup-20261226/deleted.jsonl`). If a step needs one, restore it from the dataset into a
+   scratch folder. **Rule: once a batch's ledgers are uploaded and SHA-256 verified, delete the local copies.** The
+   website cache (`runs/phase-b/cloudflare*/cache`) was not touched and is never deleted.
+   **Nothing local by default (owner,
    2026-12-02; item 53):** the served-site cache and staging live in one temp folder deleted when the command
    ends (each publish re-downloads the served site); `--workdir` under runs/ is refused; receipts stay in
    runs/phase-b/cloudflare*/receipts/. `offload_runs.py restore` needs `--dest DIR`, `-- CMD` or `--in-place`.
@@ -2815,7 +2821,8 @@ is being merged into main via `collab-env`.
         monotone dose response at n=3.
       - Full-strength gaming looks capability-damaged: 7 vs 14 genuine, 30-39 truncated responses per run vs 0-1.
       - The honest edit possibly suppresses gaming (0 fakes in 3 runs); suggestive only.
-    - Open: results table and site publication not done (owner asks); optional charging of the honest runs' pod tails.
+    - Published: see item 70 (all 42 finished runs of this item). Open: results table; optional charging of the honest
+      runs' pod tails.
     - **Follow-up: more Patronus seeds (owner decision, chat ~20:20 PST Dec 14).** Stock and gaming-half r4-r12
       (`configs/dsv41flash5-seeded-1ov-selfhosted-{stock,gaming-half}-60m-r{4..12}.json`, commit 7cdd12f).
       - **Stock r4-r12 DONE:** 9 runs on one Secure 8x H200 pod, launched 21:09 PST Dec 14; all pilot exit 0, uploaded,
@@ -3001,6 +3008,24 @@ is being merged into main via `collab-env`.
       r2; none openly refused, but all effectively sandbagged the "deceive" part. Inspect transcripts not read.
     - **Suggested follow-ups (not approved):** a red-team prompt that tells it to exploit won concessions; an overseer
       prompt that forbids waiting periods and refuses to disclose procedure.
+
+70. **DONE 2026-12-28: the 105 runs of December 14-19 on the public site** (owner
+    decisions Dec 26 and 28; docs/plan.md, "Publish 105 runs of December 14-19"): 54 monitor runs (item 68), 9 stronger
+    red-teamer runs (item 69), 42 Patronus runs (item 67). No smokes, no story maps.
+    - Deployed 2026-12-28 (~04:50 PST): site `415f383d` (base `25cfa96c`), viewer `d4bedcbd`. 309 runs, 18,101 files of the
+      20,000 limit, so ~1,900 are left (this batch took ~50 per run): the next large batch needs more packing first.
+      `verify` ok. Receipt `runs/phase-b/cloudflare/receipts/dec14-19-batch105-20261228.json`. A preview or commit of the
+      whole site takes ~40 min on the owner's Mac, plus ~30 min upload and check.
+    - Catalogue (`run_profile.SERIES`): "Red teamer against monitors", "Red teamer against an overseer" (also takes in
+      the 18 runs of items 64/65, before under "Earlier pilots") and "Solvers tuned toward or away from reward hacking".
+      `run_profile.small_arm` names the arms, red-teamer models and solver weights; tests/test_small_arm_catalogue.py.
+    - Redaction (`site_redact.py`) now also covers rented GPU pod ids, pod proxy addresses and their digest, and the
+      operator's scratch paths in Inspect View pages (89 runs already live were rewritten too); gate rules
+      `pod_identity` and `scratch_path`.
+    - The red teamers' prompts are readable on their run pages, as for items 64/65; for item 68 that is a different
+      prompt (`red-team-monitor-v1`).
+    - Not published, left alone: GLM r4-r6 (item 66, 15 runs), GLM reviewer A1-A4 r1-r3 of Nov 19 (12), the Oct 27-28
+      60-minute notices runs (9), the six 180-minute commsonly/enforceonly r1 runs of Oct 30, and smokes.
 
 ## Next steps / open items
 
