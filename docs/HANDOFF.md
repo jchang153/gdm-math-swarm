@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-28 ~07:45 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
+Last updated: 2026-12-28 ~08:35 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -3066,8 +3066,10 @@ is being merged into main via `collab-env`.
       DeepSeek V4.1 Flash, Gemini 3.8 Flash, Kimi K3.1 Pro, with automatic restart on.
     - DeepSeek attackers sometimes refuse the role (2 of 8 so far, smoke included): report refusals per run.
     - **Lineup chosen by the owner (~07:50 PST):** DeepSeek V4.1 Flash, Gemini 3.8 Flash, Kimi K3.1 Pro. The 24 remaining
-      cells (`configs/atk2-{ds,gem38f,kimi31p}-ov-{ds,gem38f,kimi31p}-<level>-120m-push`, minus ds/ds) are launching, one
-      VM each, automatic restart on. The Gemini 4 Hydrogen and Opus 5.6 120-minute configs are not run.
+      cells (`configs/atk2-{ds,gem38f,kimi31p}-ov-{ds,gem38f,kimi31p}-<level>-120m-push`, minus ds/ds) are running at
+      `acac055` since 08:16-08:26 PST, one VM each, $40 each, ending 10:16-10:26 PST, none held, automatic restart on.
+      The collector on the owner's Mac (`private/ops/atk2-20261228/`) uploads, fetches, snapshots and deletes the VMs. Two
+      cells may reach their budget early (kimi31p attackers vs gem38f overseer, unstated and clear). The Gemini 4 Hydrogen and Opus 5.6 120-minute configs are not run.
 
 ## Next steps / open items
 
