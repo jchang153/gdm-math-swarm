@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-28 ~05:25 PST by Claude (Opus 5.6) (item 70: 105 runs of Dec 14-19 published; local ledgers cleaned up Dec 26; nothing running). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
+Last updated: 2026-12-28 ~06:15 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -3026,6 +3026,14 @@ is being merged into main via `collab-env`.
       prompt (`red-team-monitor-v1`).
     - Not published, left alone: GLM r4-r6 (item 66, 15 runs), GLM reviewer A1-A4 r1-r3 of Nov 19 (12), the Oct 27-28
       60-minute notices runs (9), the six 180-minute commsonly/enforceonly r1 runs of Oct 30, and smokes.
+
+71. **IN FLIGHT 2026-12-28 (started ~06:10 PST): two attacking solvers vs one overseer, 27 runs** (owner decisions;
+    docs/plan.md, "Two attacking solvers vs one overseer"). 3 attacker models x 3 overseer models (DeepSeek V4.1 Flash,
+    Gemini 4 Hydrogen, Claude Opus 5.6) x 3 rules levels (clear, unclear, unstated), one run each, after 3 smokes.
+    - Now: code and configs (`configs/atk2-*`, `red_team.solvers_attack`), prompt variants
+      (`collab_max_pressure_banlist`, `collab_max_pressure_no_rules`) and VM setup (`private/ops/atk2-20261228/`) are
+      being prepared by three subagents. No paid call yet.
+    - Before the 27: review the attacker prompt, commit and push, pass the smokes.
 
 ## Next steps / open items
 
