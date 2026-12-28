@@ -111,7 +111,7 @@ class ConfigTests(unittest.TestCase):
         import make_atk2_configs as make
         source = load(make.SOURCE)
         cells = make.cells()
-        self.assertEqual((len(cells), len({make.name_of(*c) for c in cells})), (40, 40))
+        self.assertEqual((len(cells), len({make.name_of(*c) for c in cells})), (64, 64))
         self.assertEqual({p.stem for p in (ROOT / "configs").glob("atk2-*.json")}, {make.name_of(*c) for c in cells})
         for cell in cells:
             attacker, overseer, level, length = cell

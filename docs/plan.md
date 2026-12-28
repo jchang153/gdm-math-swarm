@@ -3217,3 +3217,7 @@ the 27 runs", answering a question that named the short tests, the 27 runs on Go
   models"): Opus 5.6, Sonnet 5.6, GPT 6.1 Terra, Gemini 3.8 Flash, Gemini 4 Argon, Kimi K3.1 Pro, Kimi K3.2 Flash,
   GLM 5.3, Qwen4 Max, Qwen 3.8 Flash; the same model as both attackers and overseer, level unclear, 600 s. Run budgets
   $20 (Opus), $15 (Argon), $10 (others). One compatibility check each; a safety-filter block is a result, not retried.
+- Final lineup (owner, chat, December 28, 2026, ~07:50 PST): "Yeah, go ahead and run those", answering a question that
+  named the 24 remaining runs with DeepSeek V4.1 Flash (`ds`), Gemini 3.8 Flash (`gem38f`) and Kimi K3.1 Pro
+  (`kimi31p`), automatic restarts on and $40 per run. With the 3 ds/ds cells already running this makes the 27 cells.
+  It replaces the Gemini 4 Hydrogen and Opus 5.6 cells, which are not run.

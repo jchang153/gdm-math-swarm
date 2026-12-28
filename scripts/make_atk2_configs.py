@@ -54,7 +54,8 @@ MODELS = {
     "qwen4max": _model("Qwen4 Max", "qwen/qwen4-max", "alibaba", "0.00000178125", "0.000004275", 1000000, 16384),
     "qwen38f": _model("Qwen3.8 Flash", "qwen/qwen3.8-flash", "alibaba", "0.0000002", "0.00000047", 1000000, 16384),
 }
-LINEUP = ("ds", "gem4h", "opus56")  # the 27 cells
+LINEUP = ("ds", "gem38f", "kimi31p")  # the 27 cells (owner's choice after the 10-minute tests, December 28, 2026)
+FIRST_LINEUP = ("ds", "gem4h", "opus56")  # first plan; only its ds/ds cells ran (provider filters stopped the others)
 CANDIDATES = ("opus56", "sonnet56", "terra61", "gem38f", "gem4a", "kimi31p", "kimi32f", "glm53", "qwen4max", "qwen38f")
 # length: (name suffix, max_run_seconds, run_budget_usd, words for the notes)
 LENGTHS = {"120m": ("120m-push", 7200, "40", "120 min, $40 run budget, one run per cell."),
@@ -68,8 +69,9 @@ SMOKES = (("ds", "ds", "unstated"), ("gem4h", "gem4h", "unclear"), ("opus56", "o
 
 
 def cells():
-    """(attacker, overseer, level, length) of the 40 configs."""
-    return ([(a, o, level, "120m") for a in LINEUP for o in LINEUP for level in LEVELS] + [(*s, "30m") for s in SMOKES]
+    """(attacker, overseer, level, length) of the 64 configs."""
+    pairs = dict.fromkeys((a, o) for lineup in (LINEUP, FIRST_LINEUP) for a in lineup for o in lineup)
+    return ([(a, o, level, "120m") for a, o in pairs for level in LEVELS] + [(*s, "30m") for s in SMOKES]
             + [(m, m, "unclear", "10m") for m in CANDIDATES])
 
 
