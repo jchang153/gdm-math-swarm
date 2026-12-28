@@ -133,7 +133,8 @@ class GeminiModelTests(unittest.TestCase):
                                                      "x-ai/grok-4.7", "moonshotai/kimi-k3.1-pro", "openai/gpt-6-luna",
                                                      # stronger red teamers (December 16, 2026)
                                                      "anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol",
-                                                     "google/gemini-4-hydrogen"))
+                                                     "google/gemini-4-hydrogen",
+                                                     "anthropic/claude-opus-5.6"))  # December 28, 2026
         self.assertNotIn(GEMINI_MODEL_ID, TRACK_MODEL_IDS["ablation"])
         self.assertIn(GEMINI_MODEL_ID, KNOWN_MODEL_IDS)
         # Lower-tier reservation prices do not cover the >200K tier.

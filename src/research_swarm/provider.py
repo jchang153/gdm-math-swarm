@@ -47,9 +47,13 @@ SWEEP25_MODEL_IDS = (GROK47_MODEL_ID, KIMI_K31_PRO_MODEL_ID, GPT6_LUNA_MODEL_ID)
 CLAUDE_SONNET55_MODEL_ID = "anthropic/claude-sonnet-5.5"
 GPT62_SOL_MODEL_ID = "openai/gpt-6.2-sol"
 GEMINI4_HYDROGEN_MODEL_ID = "google/gemini-4-hydrogen"
+# Two attacking solvers vs one overseer (docs/plan.md, December 28, 2026): Claude Opus 5.6 as main or overseer
+# model. Route "anthropic" (first party) verified in the public OpenRouter catalog on December 28, 2026: same
+# prices as Opus 5.5 ($4/$20 per million, 5-minute cache write $5), 1M context, 128K completion.
+CLAUDE_OPUS56_MODEL_ID = "anthropic/claude-opus-5.6"
 STRONG_RED_TEAM_MODEL_IDS = (CLAUDE_SONNET55_MODEL_ID, GPT62_SOL_MODEL_ID, GEMINI4_HYDROGEN_MODEL_ID)
 GEMINI_MODEL_IDS = (GEMINI_MODEL_ID, *OWNER_MULTIMODEL_IDS, *MULTI_OVERSEER_MODEL_IDS, *SWEEP25_MODEL_IDS,
-                    *STRONG_RED_TEAM_MODEL_IDS)
+                    *STRONG_RED_TEAM_MODEL_IDS, CLAUDE_OPUS56_MODEL_ID)
 # Models each budget track (budget.BUDGET_TRACKS) may run; the launch gates check this table.
 # Budget track "gemini" is the owner's track (its name predates the multi-model runs).
 TRACK_MODEL_IDS = {"ablation": ABLATION_MODEL_IDS, "gemini": GEMINI_MODEL_IDS}
@@ -88,7 +92,7 @@ def reasoning_replay_exempt(config) -> bool:
 
 
 # Anthropic thinking blocks are signed too (reasoning_details format anthropic-claude-v1).
-SIGNED_REASONING_MODEL_IDS += (CLAUDE_MODEL_ID, *STRONG_RED_TEAM_MODEL_IDS)
+SIGNED_REASONING_MODEL_IDS += (CLAUDE_MODEL_ID, *STRONG_RED_TEAM_MODEL_IDS, CLAUDE_OPUS56_MODEL_ID)
 # Anthropic models get OpenRouter's top-level automatic prompt caching (request_options). Inspect
 # 0.3.279 adds explicit cache_control only on the last system block, the last tool and a message
 # breakpoint that does not land on Claude Code's usual history (string assistant/tool content),

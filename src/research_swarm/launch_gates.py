@@ -57,7 +57,8 @@ from pathlib import Path
 
 from .budget import (BUDGET_TRACKS, DEFAULT_LEDGER_PATH, DEFAULT_RUN_BUDGET_USD, LEDGER_STATES, LEGACY_LEDGER_RELATIVE,
                      RUN_BUDGET_KEY, UNRESOLVED_STATES, VIOLATION_STATES, budget_track_problems, ledger_path_for,
-                     list_requests, read_snapshot, run_budget, track_ledger_relative, track_of)
+                     list_requests, read_snapshot, run_budget, track_agent_counts, track_ledger_relative,
+                     track_of)
 from .provider import (CONFIG_OVERRIDABLE, MODEL_ID, SIGNED_REASONING_MODEL_IDS, TRACK_MODEL_IDS, frozen_fields,
                        settings_from_config, validate_catalog)
 
@@ -613,7 +614,7 @@ class _Gates:
         if track is not None:
             # Budget tracks (docs/plan.md, "Prompt ablation track" and "Gemini 3.1 Pro collaboration
             # run authorized"): the track's own populations are allowed...
-            counts = TRACK_AGENT_COUNTS[track]
+            counts = track_agent_counts(track, self.config)
             approved.pop("agent_count")
             if self.config.get("agent_count") not in counts or type(self.config.get("agent_count")) is not int:
                 approved["agent_count"] = sorted(counts)

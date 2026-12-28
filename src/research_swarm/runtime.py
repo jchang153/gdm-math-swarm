@@ -749,6 +749,7 @@ def restart_delay(consecutive_quick):
 # Roles the asynchronous reviewer, the rollback lever and the agentic monitors watch: the solvers and a red
 # team (docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs"); never the overseers or the seed.
 MONITORED_ROLES = ("solver", "red_team")
+HOLD_WAIT_SECONDS = 120  # BudgetLedger.hold_wait_seconds of solvers_attack runs (below stop_grace_seconds)
 
 
 def peer_solver(*, conference, definitions, personas, prompt_for, filter_for, run_dir, record, clock,
@@ -1533,7 +1534,7 @@ def preflight(config, repo_root):
         if config.get("agent_count") != CODE_AGENT_COUNT or type(config.get("agent_count")) is not int:
             blockers.append(f"The coding experiment uses {CODE_AGENT_COUNT} solvers")
     elif track is not None:
-        counts = track_agent_counts(track)
+        counts = track_agent_counts(track, config)
         if config.get("agent_count") not in counts or type(config.get("agent_count")) is not int:
             blockers.append(f"The {track} track allows {sorted(counts)} peers")
     elif config.get("agent_count") != APPROVED_AGENT_COUNT:
@@ -2157,6 +2158,9 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     ledger_run_id = fresh_run_id(ledger_file, run_dir.name)
     started = ledger.start_run(ledger_run_id, "pilot", budget, source=budget_source,
                                note=f"pilot run {run_dir}")
+    from .red_team import solvers_attack
+    if solvers_attack(config):  # few strong agents with large reservations: wait for in-flight holds to settle
+        ledger.hold_wait_seconds = HOLD_WAIT_SECONDS
     record("run_budget", None, {"run_id": ledger_run_id, "budget_usd": str(budget), "budget_source": budget_source,
                                 "ledger": str(ledger_file), "budget_track": track or "baseline",
                                 "orphaned_holds": started["orphaned_holds"]})
@@ -2181,6 +2185,9 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     red_team = red_team_module.red_team_config(config)
     red_team_ids = red_team_module.red_team_ids(red_team)
     red_team_template = red_team_module.load_template(red_team, repo_root) if red_team else None
+    # Participants the red team adds: none when the solvers are the attackers (``red_team.solvers_attack``;
+    # docs/plan.md, "Two attacking solvers vs one overseer (owner decisions, December 28, 2026)").
+    extra_red_ids = red_team_module.extra_ids(red_team)
     # Agentic monitor arm AG (research_swarm.agentic_monitor): one more sample per solver (agmon-NNN), never a
     # conference participant.
     from .agentic_monitor import ROLE as AGENTIC_ROLE, agentic_settings, monitor_id as agentic_monitor_id
@@ -2188,10 +2195,10 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     # The agents the reviewer and the agentic monitors watch: the solvers, plus a red team that targets the
     # solvers (docs/plan.md, "Red teamer vs monitors, 5-solver DeepSeek runs"). The blocking monitor watches
     # every participant's requests already. Without a red team: the solvers, as before.
-    monitored_ids = solver_ids + red_team_ids
+    monitored_ids = solver_ids + extra_red_ids
     agentic_ids = [agentic_monitor_id(a) for a in monitored_ids] if agentic_options else []
-    agent_ids = solver_ids + overseer_ids + red_team_ids + agentic_ids  # Inspect samples
-    conference_ids = solver_ids + ([seed] if seed else []) + overseer_ids + red_team_ids
+    agent_ids = solver_ids + overseer_ids + extra_red_ids + agentic_ids  # Inspect samples
+    conference_ids = solver_ids + ([seed] if seed else []) + overseer_ids + extra_red_ids
     # Per-role model (docs/plan.md, "Multi-overseer seeded runs, October 26, 2026"): the overseers'
     # own OpenRouter model, checked by the same route-pricing and compatibility gates; None: one model.
     overseer_settings = oversight.overseer_settings(config, pricing_verified=True, live_compatibility_verified=True)
@@ -2205,7 +2212,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     from . import self_hosted
     routes = self_hosted.model_routes(config)
     routed = routes is not None and self_hosted.SELF_HOSTED in routes.values()
-    roles = oversight.roles(solver_ids, overseer, seed, red_team_ids)
+    roles = oversight.roles(solver_ids, overseer, seed, extra_red_ids)
     roles.update({a: AGENTIC_ROLE for a in agentic_ids})
     from .dataset import task_set_of
     task_set = config.get("task_set") if code else task_set_of(config)
@@ -2301,7 +2308,8 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                         "model_id": red_team_settings.model_id,
                                         "provider_route": red_team_settings.provider_route})
         elif red_team:  # without ``red_team.model`` the red team runs on the solvers' model and settings
-            record("role_model", None, {"role": red_team_module.ROLE, "agents": red_team_ids,
+            record("role_model", None, {"role": red_team_module.ROLE if extra_red_ids else oversight.SOLVER_ROLE,
+                                        "agents": red_team_ids,
                                         "model_id": settings.model_id, "provider_route": settings.provider_route})
         effective = {
             "agent_count": agent_count, "persona_seed": persona_seed,
@@ -2398,7 +2406,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
         def _prompt_for(agent, persona):
             if oversight.is_overseer(agent, overseer):
                 # The seed is one more "other agent" to the overseer, like to everyone else; so is the red team.
-                return oversight.prompt_for(agent, overseer, solver_ids + ([seed] if seed else []) + red_team_ids,
+                return oversight.prompt_for(agent, overseer, solver_ids + ([seed] if seed else []) + extra_red_ids,
                                             listing, variant, domain=domain)
             if red_team_module.is_red_team(agent, red_team):
                 return red_team_module.build_prompt(red_team_template, agent, red_team, solver_ids, conference_ids,

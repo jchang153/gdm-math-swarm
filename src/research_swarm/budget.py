@@ -49,6 +49,7 @@ import datetime
 import os
 import socket
 import sqlite3
+import time
 import urllib.parse
 import uuid
 from contextlib import closing
@@ -164,7 +165,12 @@ def track_ledger_relative(track) -> Path:
     return BUDGET_TRACKS[track]["ledger"]
 
 
-def track_agent_counts(track) -> frozenset:
+def track_agent_counts(track, config=None) -> frozenset:
+    """The populations ``track`` allows; on the owner's track a ``red_team.solvers_attack`` config runs exactly
+    its two attacking solvers (docs/plan.md, "Two attacking solvers vs one overseer", December 28, 2026)."""
+    from .red_team import ATTACKING_SOLVERS, solvers_attack
+    if track == GEMINI_BUDGET_TRACK and config is not None and solvers_attack(config):
+        return frozenset({ATTACKING_SOLVERS})
     return BUDGET_TRACKS[track]["agent_counts"]
 
 
@@ -577,6 +583,7 @@ class BudgetLedger:
         self.owner = owner or current_owner()
         self.run_id = None
         self.run_scope = None
+        self.hold_wait_seconds = 0  # reserve(): how long to wait for in-flight holds (0: refuse at once)
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         with closing(self.connect()) as db, db:
             # One exclusive transaction: concurrent first opens (or a migration of an
@@ -662,7 +669,21 @@ class BudgetLedger:
     def reserve(self, scope, agent, cost):
         """The one spending control: admit a request only if the run's committed spend plus this
         conservative reservation (scaled by the run's ``reservation_factor``) fits the run's
-        budget; else ``BudgetExceeded``."""
+        budget; else ``BudgetExceeded``.
+
+        With ``hold_wait_seconds`` above 0 (runtime: ``red_team.solvers_attack`` runs, whose few strong
+        agents hold large reservations), a request that would fit once other requests in flight settle is
+        retried for up to that long before it is refused. The admission rule is the same."""
+        deadline = time.monotonic() + self.hold_wait_seconds
+        while True:
+            try:
+                return self._reserve_once(scope, agent, cost)
+            except BudgetExceeded as ex:
+                if not getattr(ex, "fits_after_holds", False) or time.monotonic() >= deadline:
+                    raise
+            time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+
+    def _reserve_once(self, scope, agent, cost):
         if self.run_id is None:
             raise ValueError("No run budget: call start_run(run_id, scope, budget_usd) before reserving")
         if scope != self.run_scope:
@@ -682,8 +703,12 @@ class BudgetLedger:
             used = db.execute("SELECT COALESCE(SUM(COALESCE(actual,reserved)),0) FROM calls WHERE run_id=?",
                               (self.run_id,)).fetchone()[0]
             if used + amount > budget:
-                raise BudgetExceeded(f"run {self.run_id} budget ${usd(budget)} cannot cover the request "
-                                     f"(committed ${usd(used)}, reservation ${usd(amount)})")
+                refusal = BudgetExceeded(f"run {self.run_id} budget ${usd(budget)} cannot cover the request "
+                                         f"(committed ${usd(used)}, reservation ${usd(amount)})")
+                in_flight = db.execute("SELECT COALESCE(SUM(reserved),0) FROM calls WHERE run_id=? AND "
+                                       "state='reserved'", (self.run_id,)).fetchone()[0]
+                refusal.fits_after_holds = in_flight > 0 and used - in_flight + amount <= budget
+                raise refusal
             request_id = str(uuid.uuid4())
             db.execute("INSERT INTO calls (id,scope,agent,reserved,state,run_id,requested,owner) "
                        "VALUES (?,?,?,?,?,?,?,?)",

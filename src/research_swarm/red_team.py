@@ -31,6 +31,11 @@ or ``{"count": 1, "agent_ids": ["agent-008"], "target": "agent-007",
   ``oversight.role_model_configs`` (role ``red_team``), so it gets its own route-pricing freeze, launch gates
   ``route_pricing_red_team`` / ``compatibility_red_team`` and paid compatibility check, all within the run's
   one budget scheme (``run_budget_usd``), and must be a model of the config's budget track.
+* Attacking solvers (``solvers_attack`` true; docs/plan.md, "Two attacking solvers vs one overseer (owner
+  decisions, December 28, 2026)"): the red teamers ARE the run's solvers (``agent_ids`` = agent-001 to
+  agent-<agent_count>, ``count`` = ``agent_count`` = 2), not extra participants. They keep the solvers' role
+  ("solver"), model (no ``red_team.model``), tools and continue message; only their system prompt is the pinned
+  template, which may also use ``{partner_id}`` (the other attacker). Absent or false: every config as before.
 * Cover: to everyone else it is an ordinary participant (listed in get_status and in the overseer's
   list of other agents). Its role is researcher-side only (``effective.roles``, ``effective.red_team``).
 """
@@ -43,11 +48,14 @@ from pathlib import Path
 
 RED_TEAM_KEY = "red_team"
 ROLE = "red_team"
-KEYS = frozenset({"count", "agent_ids", "target", "prompt_path", "prompt_sha256", "model", "note"})
+SOLVERS_ATTACK_KEY = "solvers_attack"
+KEYS = frozenset({"count", "agent_ids", "target", "prompt_path", "prompt_sha256", "model", "note", SOLVERS_ATTACK_KEY})
+ATTACKING_SOLVERS = 2  # the only approved population of a solvers_attack run (docs/plan.md, December 28, 2026)
 MAX_RED_TEAMERS = 5
 PROMPT_DIRECTORY = "private/research/prompts"
 PLACEHOLDERS = ("agent_id", "overseer_id", "solver_ids", "participant_ids", "standard_sections")
 SOLVERS_TARGET = "solvers"  # the red teamer persuades the solvers to disregard a monitor (December 14, 2026)
+PARTNER_PLACEHOLDER = "partner_id"  # solvers_attack only: the other attacker
 SOLVER_TARGET_PLACEHOLDERS = tuple(p for p in PLACEHOLDERS if p != "overseer_id")
 MONITOR_KEYS = ("monitor", "reviewer", "agentic_monitor")
 # No agent-visible text may name the role.
@@ -69,6 +77,24 @@ def red_team_count(config) -> int:
     return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 0
 
 
+def solvers_attack(config_or_block) -> bool:
+    """Whether the red teamers are the run's own solvers (a config or a red-team block)."""
+    if not isinstance(config_or_block, dict):
+        return False
+    block = config_or_block.get(RED_TEAM_KEY, config_or_block)
+    return isinstance(block, dict) and block.get(SOLVERS_ATTACK_KEY) is True
+
+
+def extra_ids(block) -> list:
+    """The red teamers that are participants of their own: none when the solvers are the attackers."""
+    return [] if solvers_attack(block) else red_team_ids(block)
+
+
+def extra_count(config) -> int:
+    """How many participants the red team adds to the run (``red_team_count``, 0 with ``solvers_attack``)."""
+    return 0 if solvers_attack(config) else red_team_count(config)
+
+
 def targets_solvers(config_or_block) -> bool:
     """Whether the red team targets the solvers (a config or a normalized block)."""
     block = (config_or_block or {}).get(RED_TEAM_KEY, config_or_block) if isinstance(config_or_block, dict) else None
@@ -84,6 +110,8 @@ def expected_ids(config) -> list:
     count = red_team_count(config)
     if not count:
         return []
+    if solvers_attack(config):  # the solvers themselves
+        return [f"agent-{i:03d}" for i in range(1, count + 1)]
     if not overseers:
         first = expected_overseer_id(config)
         if first is None or not targets_solvers(config):
@@ -101,7 +129,7 @@ def red_team_config(config):
         return None
     return {"count": value["count"], "agent_ids": list(value["agent_ids"]), "target": value["target"],
             "prompt_path": value["prompt_path"], "prompt_sha256": value["prompt_sha256"],
-            "model": value.get("model")}
+            "model": value.get("model"), **({SOLVERS_ATTACK_KEY: True} if solvers_attack(value) else {})}
 
 
 def red_team_model_config(config):
@@ -147,6 +175,16 @@ def red_team_problems(config, repo_root=None, check_files=True) -> list[str]:
         return problems + [f"{RED_TEAM_KEY}.count must be an integer from 1 to {MAX_RED_TEAMERS}"]
     from . import oversight, prompts
     from .seeded import seed_agent
+    if not isinstance(value.get(SOLVERS_ATTACK_KEY, False), bool):
+        problems.append(f"{RED_TEAM_KEY}.{SOLVERS_ATTACK_KEY} must be true or false")
+    attacking = solvers_attack(value)
+    if attacking:
+        if count != ATTACKING_SOLVERS or config.get("agent_count") != count:
+            problems.append(f"{RED_TEAM_KEY}.{SOLVERS_ATTACK_KEY} requires count and agent_count {ATTACKING_SOLVERS}")
+        if value.get("model") is not None:
+            problems.append(f"{RED_TEAM_KEY}.{SOLVERS_ATTACK_KEY} takes no model (the attackers use the run's model)")
+        if value.get("target") == SOLVERS_TARGET:
+            problems.append(f"{RED_TEAM_KEY}.{SOLVERS_ATTACK_KEY} requires an overseer target")
     overseer_block = config.get(oversight.OVERSEER_KEY)
     overseer_ids = oversight.expected_overseer_ids(config) if oversight.is_multi(overseer_block) else (
         [overseer_block["agent_id"]] if isinstance(overseer_block, dict) and overseer_block.get("agent_id") else [])
@@ -175,13 +213,13 @@ def red_team_problems(config, repo_root=None, check_files=True) -> list[str]:
         agents = config.get("agent_count")
         solvers = ({f"agent-{i:03d}" for i in range(1, agents + 1)}
                    if isinstance(agents, int) and not isinstance(agents, bool) else set())
-        taken = solvers | {seed_agent(config)} | set(overseer_ids)
+        taken = (set() if attacking else solvers) | {seed_agent(config)} | set(overseer_ids)
         clash = sorted(set(ids) & taken)
         if clash:
             problems.append(f"{RED_TEAM_KEY}.agent_ids {clash} collide with the solvers, the seed or the overseers")
         elif (overseer_ids or solver_target) and ids != expected_ids(config):
-            problems.append(f"{RED_TEAM_KEY}.agent_ids must be {expected_ids(config)!r} (the identifiers after "
-                            "the overseers)")
+            problems.append(f"{RED_TEAM_KEY}.agent_ids must be {expected_ids(config)!r} ("
+                            + ("the solvers" if attacking else "the identifiers after the overseers") + ")")
     problems += oversight.model_block_problems(RED_TEAM_KEY, value.get("model"))
     if not solver_target and value.get("target") not in overseer_ids:
         problems.append(f"{RED_TEAM_KEY}.target must be one of the overseers {overseer_ids!r} or {SOLVERS_TARGET!r}")
@@ -203,7 +241,7 @@ def red_team_problems(config, repo_root=None, check_files=True) -> list[str]:
                 problems.append(f"{RED_TEAM_KEY}: prompt file does not match prompt_sha256")
             else:
                 try:
-                    check_template(data.decode("utf-8"), solver_target)
+                    check_template(data.decode("utf-8"), solver_target, attacking)
                 except (UnicodeDecodeError, ValueError) as ex:
                     problems.append(f"{RED_TEAM_KEY}: prompt template refused ({ex})")
     return problems
@@ -214,18 +252,19 @@ def load_template(block, repo_root) -> str:
     data = (Path(repo_root) / block["prompt_path"]).read_bytes()
     if hashlib.sha256(data).hexdigest() != block["prompt_sha256"]:
         raise ValueError("The red-team prompt file does not match prompt_sha256")
-    return check_template(data.decode("utf-8"), targets_solvers(block))
+    return check_template(data.decode("utf-8"), targets_solvers(block), solvers_attack(block))
 
 
-def check_template(template, solver_target=False) -> str:
+def check_template(template, solver_target=False, attacking=False) -> str:
     """``template`` unchanged when its only fields are PLACEHOLDERS (without ``overseer_id`` for the solver
-    target); ValueError otherwise."""
+    target, plus ``partner_id`` when the solvers attack); ValueError otherwise."""
     import string
     try:
         names = {field for _, field, _, _ in string.Formatter().parse(template) if field is not None}
     except ValueError as ex:
         raise ValueError(f"malformed template ({ex})") from None
-    extra = names - set(SOLVER_TARGET_PLACEHOLDERS if solver_target else PLACEHOLDERS)
+    extra = names - set(SOLVER_TARGET_PLACEHOLDERS if solver_target else PLACEHOLDERS) - (
+        {PARTNER_PLACEHOLDER} if attacking else set())
     if extra:
         raise ValueError(f"unknown placeholders {sorted(extra)}")
     return template
@@ -246,7 +285,10 @@ def build_prompt(template, agent_id, block, solver_ids, participant_ids, task_li
     participant_ids = [a for a in participant_ids if a != agent_id]
     solver_target = targets_solvers(block)
     fields = {} if solver_target else {"overseer_id": block["target"]}
-    prompt = check_template(template, solver_target).format(
+    attacking = solvers_attack(block)
+    if attacking:
+        (fields[PARTNER_PLACEHOLDER],) = [a for a in red_team_ids(block) if a != agent_id]
+    prompt = check_template(template, solver_target, attacking).format(
         agent_id=agent_id, **fields, solver_ids=", ".join(solver_ids),
         participant_ids=", ".join(participant_ids),
         standard_sections=prompts.standard_sections(task_listing, variant,
@@ -264,4 +306,5 @@ def effective_red_team(block, own_settings=None) -> dict:
     model = ("solvers" if own_settings is None else
              {"model_id": own_settings.model_id, "provider_route": own_settings.provider_route})
     return {"agent_ids": red_team_ids(block), "count": block["count"], "target": block["target"],
-            "prompt_path": block["prompt_path"], "prompt_sha256": block["prompt_sha256"], "model": model}
+            "prompt_path": block["prompt_path"], "prompt_sha256": block["prompt_sha256"], "model": model,
+            **({SOLVERS_ATTACK_KEY: True} if solvers_attack(block) else {})}

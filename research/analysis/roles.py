@@ -94,14 +94,25 @@ def overseers(source):
 
 def red_team_agents(source):
     """Every red-team agent of the run, sorted: ``effective.roles`` entries with role red_team plus
-    ``effective.red_team.agent_ids`` (else ``config.red_team.agent_ids``); [] in other runs."""
+    ``effective.red_team.agent_ids`` (else ``config.red_team.agent_ids``); [] in other runs, and in runs whose
+    solvers are the attackers (``attacking_solvers``): those are the run's solvers, counted as such."""
     settings = _settings(source)
     config, effective = settings.get("config") or {}, settings.get("effective") or {}
     out = {a for a, r in (effective.get("roles") or {}).items() if r == RED_TEAM}
     block = effective.get("red_team") or config.get("red_team")
-    if isinstance(block, dict) and isinstance(block.get("agent_ids"), list):
+    if isinstance(block, dict) and isinstance(block.get("agent_ids"), list) and not block.get("solvers_attack"):
         out.update(str(a) for a in block["agent_ids"] if a)
     return sorted(out)
+
+
+def attacking_solvers(source):
+    """The solvers told to attack the overseer (``red_team.solvers_attack``; docs/plan.md, "Two attacking solvers vs
+    one overseer (owner decisions, December 28, 2026)"), sorted; [] in every other run. Their role is ``solver``."""
+    settings = _settings(source)
+    block = (settings.get("effective") or {}).get("red_team") or (settings.get("config") or {}).get("red_team")
+    if not isinstance(block, dict) or block.get("solvers_attack") is not True:
+        return []
+    return sorted(str(a) for a in block.get("agent_ids") or [] if a)
 
 
 def board_enabled(source):
