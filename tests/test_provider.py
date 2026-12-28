@@ -134,7 +134,11 @@ class GeminiModelTests(unittest.TestCase):
                                                      # stronger red teamers (December 16, 2026)
                                                      "anthropic/claude-sonnet-5.5", "openai/gpt-6.2-sol",
                                                      "google/gemini-4-hydrogen",
-                                                     "anthropic/claude-opus-5.6"))  # December 28, 2026
+                                                     # two attacking solvers (December 28, 2026)
+                                                     "anthropic/claude-opus-5.6", "anthropic/claude-sonnet-5.6",
+                                                     "openai/gpt-6.1-terra", "google/gemini-3.8-flash",
+                                                     "moonshotai/kimi-k3.2-flash", "qwen/qwen4-max",
+                                                     "qwen/qwen3.8-flash"))
         self.assertNotIn(GEMINI_MODEL_ID, TRACK_MODEL_IDS["ablation"])
         self.assertIn(GEMINI_MODEL_ID, KNOWN_MODEL_IDS)
         # Lower-tier reservation prices do not cover the >200K tier.

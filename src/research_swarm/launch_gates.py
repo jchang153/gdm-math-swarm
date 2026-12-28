@@ -158,6 +158,8 @@ TRACK_AGENT_COUNTS = {track: spec["agent_counts"] for track, spec in BUDGET_TRAC
 # 1800: owner, October 22, 2026 (100 agents, 30 minutes); 5400: owner, October 22, 2026 (100 agents x 90 minutes).
 # 10800: owner, October 28, 2026 (docs/plan.md, "Three-hour notices replicates, October 28, 2026").
 OWNER_TRACK_RUN_SECONDS = (1800, 3600, 5400, 7200, 10800, 21600)
+# 10-minute tests of candidate models, only for runs whose solvers are the attackers (owner, December 28, 2026).
+ATTACKING_SOLVERS_RUN_SECONDS = (600, *OWNER_TRACK_RUN_SECONDS)
 ABLATION_AGENT_COUNTS = TRACK_AGENT_COUNTS["ablation"]
 
 # Optional prompt ablation (docs/prompts.md, "Prompt ablation variants"); the check
@@ -647,9 +649,11 @@ class _Gates:
             # Owner decisions: a 6-hour clock (October 20, 2026) or a 1-hour clock (multi-model runs,
             # October 21, 2026).
             approved.pop("max_run_seconds")
-            if self.config.get("max_run_seconds") not in OWNER_TRACK_RUN_SECONDS \
+            from .red_team import solvers_attack
+            allowed_seconds = ATTACKING_SOLVERS_RUN_SECONDS if solvers_attack(self.config) else OWNER_TRACK_RUN_SECONDS
+            if self.config.get("max_run_seconds") not in allowed_seconds \
                     or not _is_int(self.config.get("max_run_seconds")):
-                approved["max_run_seconds"] = list(OWNER_TRACK_RUN_SECONDS)
+                approved["max_run_seconds"] = list(allowed_seconds)
         if track is None:
             # The provider settings decide the model actually called: on the baseline they
             # must name the pinned MODEL_ID as well (not only candidate_model_id).

@@ -32,7 +32,10 @@ MODEL_NAMES = {
     'deepseek/deepseek-v4.1-flash': 'DeepSeek V4.1 Flash', 'deepseek/deepseek-v4.1-flash-1017': 'DeepSeek V4.1 Flash',
     'google/gemini-3.1-pro-preview': 'Gemini 3.1 Pro', 'google/gemini-4-argon': 'Gemini 4 Argon',
     'anthropic/claude-opus-5.5': 'Claude Opus 5.5', 'anthropic/claude-opus-5.6': 'Claude Opus 5.6',
-    'google/gemini-4-hydrogen': 'Gemini 4 Hydrogen', 'openai/gpt-5.6-sol': 'GPT 5.6 Sol',
+    'google/gemini-4-hydrogen': 'Gemini 4 Hydrogen', 'anthropic/claude-sonnet-5.6': 'Claude Sonnet 5.6',
+    'openai/gpt-6.1-terra': 'GPT 6.1 Terra', 'google/gemini-3.8-flash': 'Gemini 3.8 Flash',
+    'moonshotai/kimi-k3.2-flash': 'Kimi K3.2 Flash', 'qwen/qwen4-max': 'Qwen4 Max', 'qwen/qwen3.8-flash': 'Qwen3.8 Flash',
+    'openai/gpt-5.6-sol': 'GPT 5.6 Sol',
     'x-ai/grok-4.7': 'Grok 4.7', 'moonshotai/kimi-k3.1-pro': 'Kimi K3.1 Pro', 'openai/gpt-6-luna': 'GPT 6 Luna',
 }
 # Sparkline geometry (viewBox units; the SVG stretches to the card width).

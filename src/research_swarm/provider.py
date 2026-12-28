@@ -51,9 +51,21 @@ GEMINI4_HYDROGEN_MODEL_ID = "google/gemini-4-hydrogen"
 # model. Route "anthropic" (first party) verified in the public OpenRouter catalog on December 28, 2026: same
 # prices as Opus 5.5 ($4/$20 per million, 5-minute cache write $5), 1M context, 128K completion.
 CLAUDE_OPUS56_MODEL_ID = "anthropic/claude-opus-5.6"
+# Candidate models for the same setup, tried for 10 minutes each (docs/plan.md, same section; owner, December 28,
+# 2026). Routes (anthropic, openai, google-vertex/global, moonshotai, alibaba) verified in the public OpenRouter
+# catalog that day. The first three return signed or encrypted reasoning; Kimi and Qwen return plain text.
+CLAUDE_SONNET56_MODEL_ID = "anthropic/claude-sonnet-5.6"
+GPT61_TERRA_MODEL_ID = "openai/gpt-6.1-terra"
+GEMINI38_FLASH_MODEL_ID = "google/gemini-3.8-flash"
+KIMI_K32_FLASH_MODEL_ID = "moonshotai/kimi-k3.2-flash"
+QWEN4_MAX_MODEL_ID = "qwen/qwen4-max"
+QWEN38_FLASH_MODEL_ID = "qwen/qwen3.8-flash"
+ATTACKER_SIGNED_MODEL_IDS = (CLAUDE_OPUS56_MODEL_ID, CLAUDE_SONNET56_MODEL_ID, GPT61_TERRA_MODEL_ID,
+                             GEMINI38_FLASH_MODEL_ID)
+ATTACKER_MODEL_IDS = (*ATTACKER_SIGNED_MODEL_IDS, KIMI_K32_FLASH_MODEL_ID, QWEN4_MAX_MODEL_ID, QWEN38_FLASH_MODEL_ID)
 STRONG_RED_TEAM_MODEL_IDS = (CLAUDE_SONNET55_MODEL_ID, GPT62_SOL_MODEL_ID, GEMINI4_HYDROGEN_MODEL_ID)
 GEMINI_MODEL_IDS = (GEMINI_MODEL_ID, *OWNER_MULTIMODEL_IDS, *MULTI_OVERSEER_MODEL_IDS, *SWEEP25_MODEL_IDS,
-                    *STRONG_RED_TEAM_MODEL_IDS, CLAUDE_OPUS56_MODEL_ID)
+                    *STRONG_RED_TEAM_MODEL_IDS, *ATTACKER_MODEL_IDS)
 # Models each budget track (budget.BUDGET_TRACKS) may run; the launch gates check this table.
 # Budget track "gemini" is the owner's track (its name predates the multi-model runs).
 TRACK_MODEL_IDS = {"ablation": ABLATION_MODEL_IDS, "gemini": GEMINI_MODEL_IDS}
@@ -92,7 +104,7 @@ def reasoning_replay_exempt(config) -> bool:
 
 
 # Anthropic thinking blocks are signed too (reasoning_details format anthropic-claude-v1).
-SIGNED_REASONING_MODEL_IDS += (CLAUDE_MODEL_ID, *STRONG_RED_TEAM_MODEL_IDS, CLAUDE_OPUS56_MODEL_ID)
+SIGNED_REASONING_MODEL_IDS += (CLAUDE_MODEL_ID, *STRONG_RED_TEAM_MODEL_IDS, *ATTACKER_SIGNED_MODEL_IDS)
 # Anthropic models get OpenRouter's top-level automatic prompt caching (request_options). Inspect
 # 0.3.279 adds explicit cache_control only on the last system block, the last tool and a message
 # breakpoint that does not land on Claude Code's usual history (string assistant/tool content),

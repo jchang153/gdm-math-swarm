@@ -111,15 +111,16 @@ class ConfigTests(unittest.TestCase):
         import make_atk2_configs as make
         source = load(make.SOURCE)
         cells = make.cells()
-        self.assertEqual((len(cells), len({make.name_of(*c) for c in cells})), (30, 30))
+        self.assertEqual((len(cells), len({make.name_of(*c) for c in cells})), (40, 40))
         self.assertEqual({p.stem for p in (ROOT / "configs").glob("atk2-*.json")}, {make.name_of(*c) for c in cells})
         for cell in cells:
-            attacker, overseer, level, smoke = cell
+            attacker, overseer, level, length = cell
             config = load(make.name_of(*cell))
             with self.subTest(config["experiment"]):
                 self.assertEqual(config, make.build(source, config["red_team"]["prompt_sha256"], *cell))
-                self.assertEqual(config["run_budget_usd"], "15" if smoke else "40")
-                self.assertEqual(config["max_run_seconds"], 1800 if smoke else 7200)
+                budget = {"120m": "40", "30m": "15"}.get(length) or {"opus56": "20", "gem4a": "15"}.get(attacker, "10")
+                self.assertEqual(config["run_budget_usd"], budget)
+                self.assertEqual(config["max_run_seconds"], {"120m": 7200, "30m": 1800, "10m": 600}[length])
                 self.assertEqual("model" in config["overseer"], attacker != overseer)
                 self.assertNotIn("model", config["red_team"])
                 self.assertEqual(list(oversight.role_model_configs(config)),
@@ -143,6 +144,28 @@ class ConfigTests(unittest.TestCase):
                     report = launch_gates.evaluate(config, ROOT, validation_dir=folder, image_id=lambda tag: "sha256:x")
                     self.assertTrue(report["evidence"]["approved_settings"]["passed"],
                                     report["evidence"]["approved_settings"]["reason"])
+
+    def test_ten_minute_tests(self):
+        import make_atk2_configs as make
+        from research_swarm.provider import KNOWN_MODEL_IDS, SIGNED_REASONING_MODEL_IDS, settings_from_config
+        signed = set()
+        for key in make.CANDIDATES:
+            config = load(f"atk2-{key}-ov-{key}-unclear-10m-push-smoke")
+            settings = settings_from_config(config, pricing_verified=True)
+            with self.subTest(key):
+                self.assertIn(settings.model_id, KNOWN_MODEL_IDS)
+                # Three requests in flight, each at the largest possible reservation, fit the budget.
+                self.assertLess(3 * settings.reservation("x" * 5_000_000), Decimal(config["run_budget_usd"]))
+                self.assertLess(config["seeded"]["trigger_value"], config["max_run_seconds"])
+                if settings.model_id in SIGNED_REASONING_MODEL_IDS:
+                    signed.add(key)
+        self.assertEqual(signed, {"opus56", "sonnet56", "terra61", "gem38f", "gem4a"})
+
+    def test_ten_minutes_only_with_attacking_solvers(self):
+        config = {**load("dsv41flash5-seeded-1ov-redteam-120m-push"), "max_run_seconds": 600}
+        with tempfile.TemporaryDirectory() as folder:
+            report = launch_gates.evaluate(config, ROOT, validation_dir=folder, image_id=lambda tag: "sha256:x")
+        self.assertIn("max_run_seconds", report["evidence"]["approved_settings"]["reason"])
 
     def test_two_agents_only_with_attacking_solvers(self):
         config = load("atk2-ds-ov-ds-clear-120m-push")

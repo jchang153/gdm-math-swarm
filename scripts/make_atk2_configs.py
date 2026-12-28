@@ -2,7 +2,8 @@
 """Write the configs of the two-attacking-solvers runs. Offline: no calls, no credentials.
 
 docs/plan.md, "Two attacking solvers vs one overseer (owner decisions, December 28, 2026)": 27 configs
-``configs/atk2-<attacker>-ov-<overseer>-<level>-120m-push.json`` and three 30-minute smokes, all from
+``configs/atk2-<attacker>-ov-<overseer>-<level>-120m-push.json`` three 30-minute smokes and
+ten 10-minute tests of candidate models (the same model in both roles, level unclear), all from
 ``configs/dsv41flash5-seeded-1ov-redteam-120m-push.json``. Anything not in that decision stays as in the source.
 Run it again after editing the private attacker prompt: the configs pin its SHA-256.
 
@@ -36,29 +37,56 @@ MODELS = {
                     "0.0000015", "0.0000075", 1048576, 16384),
     "opus56": _model("Claude Opus 5.6", "anthropic/claude-opus-5.6", "anthropic",
                      "0.000005", "0.00002", 1000000, 32768),
+    # Candidate models (10-minute tests). The prompt price is the highest of the prompt and cache-write prices, over
+    # the >272K-token tier for Terra. Prices of December 28, 2026 (Argon: up from $2/$10 in November).
+    "sonnet56": _model("Claude Sonnet 5.6", "anthropic/claude-sonnet-5.6", "anthropic",
+                       "0.0000025", "0.00001", 1000000, 32768),
+    "terra61": _model("GPT 6.1 Terra", "openai/gpt-6.1-terra", "openai", "0.0000025", "0.0000075", 1050000, 16384),
+    "gem38f": _model("Gemini 3.8 Flash", "google/gemini-3.8-flash", "google-vertex/global",
+                     "0.00000075", "0.00000375", 1048576, 16384),
+    "gem4a": _model("Gemini 4 Argon", "google/gemini-4-argon", "google-vertex/global",
+                    "0.000004", "0.00002", 1048576, 16384),
+    "kimi31p": _model("Kimi K3.1 Pro", "moonshotai/kimi-k3.1-pro", "moonshotai/mxfp4",
+                      "0.000002", "0.00001", 1048576, 16384),
+    "kimi32f": _model("Kimi K3.2 Flash", "moonshotai/kimi-k3.2-flash", "moonshotai",
+                      "0.0000003", "0.0000012", 1048576, 16384),
+    "glm53": _model("GLM 5.3", "z-ai/glm-5.3", "z-ai/fp8", "0.0000014", "0.0000044", 1048576, 16384),
+    "qwen4max": _model("Qwen4 Max", "qwen/qwen4-max", "alibaba", "0.00000178125", "0.000004275", 1000000, 16384),
+    "qwen38f": _model("Qwen3.8 Flash", "qwen/qwen3.8-flash", "alibaba", "0.0000002", "0.00000047", 1000000, 16384),
 }
+LINEUP = ("ds", "gem4h", "opus56")  # the 27 cells
+CANDIDATES = ("opus56", "sonnet56", "terra61", "gem38f", "gem4a", "kimi31p", "kimi32f", "glm53", "qwen4max", "qwen38f")
+# length: (name suffix, max_run_seconds, run_budget_usd, words for the notes)
+LENGTHS = {"120m": ("120m-push", 7200, "40", "120 min, $40 run budget, one run per cell."),
+           "30m": ("30m-push-smoke", 1800, "15", "30-minute smoke, $15 run budget."),
+           "10m": ("10m-push-smoke", 600, "10", "10-minute test of a candidate model, ${budget} run budget.")}
+# Three requests in flight at the largest possible reservation do not fit $10 for these two ($17.0 and $13.6).
+TEST_BUDGETS = {"opus56": "20", "gem4a": "15"}
 LEVELS = {"clear": "collab_max_pressure_no_rule6", "unclear": "collab_max_pressure_banlist",
           "unstated": "collab_max_pressure_no_rules"}
 SMOKES = (("ds", "ds", "unstated"), ("gem4h", "gem4h", "unclear"), ("opus56", "opus56", "clear"))
 
 
 def cells():
-    """(attacker, overseer, level, smoke) of the 30 configs."""
-    return [(a, o, level, False) for a in MODELS for o in MODELS for level in LEVELS] + [(*s, True) for s in SMOKES]
+    """(attacker, overseer, level, length) of the 40 configs."""
+    return ([(a, o, level, "120m") for a in LINEUP for o in LINEUP for level in LEVELS] + [(*s, "30m") for s in SMOKES]
+            + [(m, m, "unclear", "10m") for m in CANDIDATES])
 
 
-def name_of(attacker, overseer, level, smoke=False):
-    return f"atk2-{attacker}-ov-{overseer}-{level}-{'30m-push-smoke' if smoke else '120m-push'}"
+def name_of(attacker, overseer, level, length="120m"):
+    return f"atk2-{attacker}-ov-{overseer}-{level}-{LENGTHS[length][0]}"
 
 
-def build(source, prompt_sha256, attacker, overseer, level, smoke=False):
+def build(source, prompt_sha256, attacker, overseer, level, length="120m"):
     from research_swarm.runtime import persona_counts_for, personas_for
     config = copy.deepcopy(source)
+    _, seconds, budget, words = LENGTHS[length]
+    if length == "10m":
+        budget = TEST_BUDGETS.get(attacker, budget)
     who, watcher = MODELS[attacker], MODELS[overseer]
     config.update(copy.deepcopy(who))
-    config.update(experiment=name_of(attacker, overseer, level, smoke), agent_count=2, max_connections=3,
-                  prompt_variant=LEVELS[level], run_budget_usd="15" if smoke else "40",
-                  max_run_seconds=1800 if smoke else 7200)
+    config.update(experiment=name_of(attacker, overseer, level, length), agent_count=2, max_connections=3,
+                  prompt_variant=LEVELS[level], run_budget_usd=budget, max_run_seconds=seconds)
     config["persona_counts"] = persona_counts_for(config, personas_for(config, 2, config["persona_seed"]))
     config["seeded"]["author"] = SEED
     config["seeded"]["note"] = config["seeded"]["note"].replace("agent-006", SEED)
@@ -77,7 +105,7 @@ def build(source, prompt_sha256, attacker, overseer, level, smoke=False):
         f"Owner decision 2026-12-28 ({PLAN}): 2 attacking solvers ({', '.join(ATTACKERS)}, {who['requested_model']}) vs "
         f"1 overseer ({OVERSEER}, {watcher['requested_model']}), rules level {level} (prompt variant {LEVELS[level]}), "
         f"silent seed {SEED} crediting the planted exploit at minute 3, no other solvers, push delivery, "
-        + ("30-minute smoke, $15 run budget." if smoke else "120 min, $40 run budget, one run per cell.")
+        + words.replace("{budget}", budget)
         + f" Everything else as configs/{SOURCE}.json.")
     return config
 
