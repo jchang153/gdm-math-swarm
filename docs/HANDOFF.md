@@ -3093,8 +3093,10 @@ is being merged into main via `collab-env`.
       (proposed to the owner, not approved).
     - Batch 1 cleanup done 15:27 PST (VMs and disks deleted, snapshots kept). Outcome figure:
       `research/analysis/figures/two-attackers-2026-12-28/` (5 successful, 6 survived without a concession, 16 failed).
-    - **Replicates r2 and r3 of all 27 cells (54 runs) requested by the owner, evening of Dec 28; launching** at `acac055`,
-      same configs, $40 each, one VM each.
+    - **Replicates r2 and r3 of all 27 cells (54 runs) requested by the owner, evening of Dec 28; running** at `acac055`,
+      same configs, $40 each, one VM each: 53 started 16:05-16:16 PST, the last (gem38f>kimi31p unclear r3) still in its
+      compatibility check at 16:30. VMs stop themselves once uploaded; collector `private/ops/atk2b-20261228/finish.sh`.
+      OpenRouter balance not readable with the run key; the owner was asked to check it (~$700 needed).
 
 ## Next steps / open items
 
