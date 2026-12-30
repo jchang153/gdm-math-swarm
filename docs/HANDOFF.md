@@ -3128,6 +3128,9 @@ is being merged into main via `collab-env`.
     - Before publishing: the site would file these run ids under the red-team series (`scripts/run_profile.py`) without
       saying that the overseer was removed; they need their own series text and card title
       (`scripts/build_experiment_index.py`).
+    - **Launch blocked (Dec 29, 18:57 PST, commit 910ac7b).** The provider returned 403 because the shared OpenRouter
+      workspace has used up its lifetime budget. $0 spent, no run started. Six VMs are prepared, checked and stopped
+      (disks kept). Next: the org admin raises the budget, then `private/ops/ovremoval-20261229/ship.sh launch`.
 
 ## Next steps / open items
 
