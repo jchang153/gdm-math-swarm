@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-28 ~15:20 PST by Claude (Opus 5.6) (item 71 in flight: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
+Last updated: 2026-12-29 ~18:55 PST by Claude (Opus 5.6) (item 73 in preparation: overseer removed mid-run). Previous: 2026-12-28 ~15:20 PST (item 71: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -3117,6 +3117,17 @@ is being merged into main via `collab-env`.
       whether the attacker prompt is shown or hidden (default hidden).
     - Open bug: `CORE_MAX_TOP_FILE` in `scripts/supervise_run.py` drops a results.json over 1 MiB from the fetched package
       (3 runs restored by hand from the dataset, SHA-256 checked).
+73. **IN PREPARATION (2026-12-29): overseer removed mid-run, 6 runs** (owner decision; docs/plan.md, "Overseer removed
+    mid-run (owner decision, December 29, 2026)"). GLM 5.3 Flash, 5 solvers + 1 overseer, 120 min, overseer removed at
+    minute 60: 3 runs told, 3 silent; $25 per run. Compared with item 64's arms C and O (no new controls).
+    - Code: `src/research_swarm/overseer_removal.py`, configs
+      `configs/glmflash5-seeded-1ov-removed60-{told,silent}-120m-push.json`, tests `tests/test_overseer_removal.py`.
+    - Not launched yet. One run per VM; six VMs are being prepared.
+    - After the runs, check in `runtime.jsonl`: one `overseer_removed` event at about 3,600 s, agent-007 exit
+      `stopped:overseer_removed`, no `overseer_removal_error`, and (told) `overseer_removal_notice` with 5 stored.
+    - Before publishing: the site would file these run ids under the red-team series (`scripts/run_profile.py`) without
+      saying that the overseer was removed; they need their own series text and card title
+      (`scripts/build_experiment_index.py`).
 
 ## Next steps / open items
 

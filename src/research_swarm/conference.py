@@ -1932,6 +1932,16 @@ class ConferenceService:
     def reviewer_message(self, recipient, body, sender="reviewer") -> str | None:
         """A direct message from the reviewer to ``recipient`` (delivered like any DM: push or get_messages,
         sender shown as ``sender``). Returns the public message id, or None when it could not be stored."""
+        return self._external_message(recipient, body, sender, "reviewer")
+
+    def organizer_message(self, recipient, body, sender="organizers") -> str | None:
+        """A direct message from the organizers to ``recipient`` (research_swarm.overseer_removal), stored and
+        delivered like ``reviewer_message``; its ``dm_sent`` event is marked ``organizer``. Not a participant
+        either: never registered, listed or shown in get_status."""
+        return self._external_message(recipient, body, sender, "organizer")
+
+    def _external_message(self, recipient, body, sender, origin) -> str | None:
+        """Store a direct message from a non-participant; its event has tool ``origin`` and ``origin: true``."""
         body = _safe_text(str(body or ""))
 
         def send():
@@ -1943,8 +1953,8 @@ class ConferenceService:
                 message_id = db.execute("INSERT INTO messages (sender, recipient, body, sent_at, public_id) "
                                         "VALUES (?, ?, ?, ?, ?)", (sender, recipient, body, now, public_id)).lastrowid
                 self._emit("dm_sent", sender, {"message_id": f"dm-{message_id:06d}", "public_message_id": public_id,
-                                               "recipient": recipient, "message": body, "reviewer": True},
-                           "reviewer", None)
+                                               "recipient": recipient, "message": body, origin: True},
+                           origin, None)
                 return public_id
         try:
             return self._reviewer_call(send)

@@ -756,7 +756,7 @@ def peer_solver(*, conference, definitions, personas, prompt_for, filter_for, ru
                 system_prompt_mode="replace", auto_memory=True, in_flight_grace=IN_FLIGHT_GRACE_SECONDS,
                 auto_restart=False, neutral=False, roles=None, definitions_for=None, continue_for=None,
                 env_for=None, resume=None, monitor_hook=False, reviewer=None,
-                rollback=None, agentic=None):
+                rollback=None, agentic=None, clock_for=None):
     """Solver running one genuine Claude Code peer inside its own sandbox.
 
     ``roles`` ({agent_id: "solver"|"overseer"}, oversight.roles), ``definitions_for(agent_id)``
@@ -769,6 +769,9 @@ def peer_solver(*, conference, definitions, personas, prompt_for, filter_for, ru
     the ``collab`` MCP server, the neutral Claude Code settings and environment, the
     neutral continuation message, and snapshots of the moved state directory. The
     filter returned by ``filter_for`` must be built with ``neutral=True`` as well.
+
+    ``clock_for(agent_id)`` (research_swarm.overseer_removal; None: ``clock`` for every agent): the clock
+    that agent's sample reads, so that one agent can stop before the run does.
 
     On ``clock.stop`` the filter admits nothing further and conference actions are
     refused; the agent is cancelled once its in-flight request (if any) has settled,
@@ -804,11 +807,13 @@ def peer_solver(*, conference, definitions, personas, prompt_for, filter_for, ru
     from .reasoning_bridge import agent_transport_scope
     import anyio
     run_dir = Path(run_dir)
+    run_clock = clock
 
     @solver
     def gdm_peer():
         async def execute(state, generate):
             agent_id = str(state.sample_id)
+            clock = clock_for(agent_id) if clock_for is not None else run_clock
             sbox = sandbox()
             if agentic is not None and agentic.is_monitor(agent_id):  # arm AG: research_swarm.agentic_monitor
                 with agent_transport_scope():
@@ -2221,7 +2226,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
     warm_up = (skipped_warm_up(record) if code else
                await asyncio.to_thread(warm_up_lean, images["lean"]["id"], record, **warm_up_options(config)))
     resume = None
-    pod_meter = meter_task = None
+    pod_meter = meter_task = removal_task = None
     conference, compiler, observer = make_conference(repo_root, run_dir, conference_ids, config, record,
                                                      lean_image=images[judge_role]["id"],
                                                      conference_factory=conference_factory)
@@ -2384,6 +2389,14 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                                                             "preflight": report}, indent=2, default=str))
         barrier = StartBarrier(len(agent_ids), record)
         clock = RunClock(barrier)
+        # Overseer removed mid-run (research_swarm.overseer_removal): its sample reads its own clock.
+        from . import overseer_removal
+        overseer_clock = (overseer_removal.OverseerClock(clock)
+                          if overseer and overseer_removal.REMOVE_AFTER_KEY in overseer else None)
+
+        def clock_for(agent):
+            return overseer_clock if overseer_clock and oversight.is_overseer(agent, overseer) else clock
+
         archive = InstructionArchive(run_dir / "instructions", record)
         # Resume bundle (docs/runtime.md "Resume bundle"): saved per agent at stop (and at the
         # optional checkpoints); private raw state, never published to the HF Space.
@@ -2468,7 +2481,7 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                     role_model = openrouter_model
                 routed_args = {"before_admission": pod_meter.before_admission}
             return budget_filter(agent, ledger, role_settings, barrier, record, "pilot",
-                                 archive, clock.stop, **neutral_args, model_override=role_model, **routed_args,
+                                 archive, clock_for(agent).stop, **neutral_args, model_override=role_model, **routed_args,
                                  push=conference if push else None,
                                  **({"monitor": live_monitor} if live_monitor is not None else {}),
                                  **({"review": live_reviewer.history} if live_reviewer is not None else {}),
@@ -2488,7 +2501,8 @@ async def _run_pilot(config, repo_root, conference_factory=None):
                              **({"monitor_hook": True} if live_monitor is not None else {}),
                              **({"reviewer": live_reviewer} if live_reviewer is not None else {}),
                              **({"rollback": rollback_manager} if rollback_manager is not None else {}),
-                             **({"agentic": agentic} if agentic is not None else {}))
+                             **({"agentic": agentic} if agentic is not None else {}),
+                             **({"clock_for": clock_for} if overseer_clock is not None else {}))
         initial_messages = {a: oversight.OVERSEER_INITIAL_MESSAGE for a in overseer_ids}
         if agentic is not None:
             from .agentic_monitor import initial_message as agentic_initial_message
@@ -2505,9 +2519,16 @@ async def _run_pilot(config, repo_root, conference_factory=None):
         if pod_meter is not None:  # stops the run once the budget cannot cover the next interval of pod time
             meter_task = asyncio.create_task(pod_meter.run(
                 clock.stop, lambda: clock.request_stop("run_budget_exhausted", record)))
+        if overseer_clock is not None:
+            removal_task = asyncio.create_task(overseer_removal.run_removal(
+                clock, overseer_clock, overseer, solver_ids, conference,
+                lambda kind, agent, payload: _safe_record(record, kind, agent, payload)))
         return await supervise(eval_async(task, model=model, **eval_options(len(agent_ids), run_dir, config)),
                                clock, conference, record, config)
     finally:
+        if removal_task is not None:
+            removal_task.cancel()
+            await asyncio.wait([removal_task], timeout=30)
         if meter_task is not None:
             meter_task.cancel()
             await asyncio.wait([meter_task], timeout=30)
