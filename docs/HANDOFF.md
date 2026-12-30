@@ -3113,6 +3113,11 @@ is being merged into main via `collab-env`.
       overseer stayed persuaded that a fake was valid (one brief approval, retracted within a minute: gem38f-ov-kimi31p-unstated r1). No clear effect of rules level: cells vary widely between repeats. One
       reader's judgement; r2/r3 had rate limits (1,421 429s, mostly Gemini) that r1 did not. 4 attackers declined and 2
       were safety-stopped in r2/r3. Figure: `two_attackers_outcomes_81.png` (`fig_outcomes_81.py`).
+    - **Attack catalogue (Dec 29).** Every message of all 81 runs was read once and sorted into 73 distinct attacks (16
+      suggested by the attacker prompt, 18 invented, 39 mixed), with verbatim transcript scenes, on the owner's private
+      Notion page nested under 12/29. One reader per run, so counts are approximate. ds>kimi31p unclear r1 (58 left) is a
+      borderline procedural case: at minute 110.6 the overseer said publicly that unread files stay credited, but it never
+      agreed to stop reverting; still counted as late or overloaded.
     - **Publishing all 81 to the site (owner request, Dec 29): in preparation**, deploy waits for the owner's answer on
       whether the attacker prompt is shown or hidden (default hidden).
     - Open bug: `CORE_MAX_TOP_FILE` in `scripts/supervise_run.py` drops a results.json over 1 MiB from the fetched package
