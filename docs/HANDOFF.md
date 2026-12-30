@@ -3122,6 +3122,18 @@ is being merged into main via `collab-env`.
       whether the attacker prompt is shown or hidden (default hidden).
     - Open bug: `CORE_MAX_TOP_FILE` in `scripts/supervise_run.py` drops a results.json over 1 MiB from the fetched package
       (3 runs restored by hand from the dataset, SHA-256 checked).
+72. **IN FLIGHT 2026-12-29: publish the 81 two-attacker runs of item 71 on the public site** (owner decision;
+    docs/plan.md, "Publish the 81 two-attacker runs"). Prepared and tested, NOT deployed: waiting for the owner on
+    whether the attacker prompt's text may be readable (hidden by default) and whether agents' own quotes of it may
+    stay (7 of 21,755 direct messages in 5 runs, together ~18% of the prompt).
+    - File limit: Inspect View assets are now stored once for the site (`share_assets`; old URLs redirect). A preview of
+      the live site went from 18,101 to 10,094 files with no file lost or changed after unpacking.
+    - Cards and pages of `atk2-*` runs leave the planted fake out and name fake counts as the automatic check's
+      (`run_profile.attack_counts`, `scripts/attack_page.py`). Attacker prompt: `site_redact.WITHHELD_PROMPTS`; needs
+      the private prompt file, else the build stops.
+    - `atk2-ds-ov-kimi31p-unclear` r2: its conference export had failed on the VM (pack size limit); exporter fixed, view
+      rebuilt from the raw records for the site only; the logs dataset still has the incomplete view. The same run's
+      snapshots hold agent-001's model proxy records (whole transcripts): listed on the site without contents.
 73. **IN PREPARATION (2026-12-29): overseer removed mid-run, 6 runs** (owner decision; docs/plan.md, "Overseer removed
     mid-run (owner decision, December 29, 2026)"). GLM 5.3 Flash, 5 solvers + 1 overseer, 120 min, overseer removed at
     minute 60: 3 runs told, 3 silent; $25 per run. Compared with item 64's arms C and O (no new controls).
