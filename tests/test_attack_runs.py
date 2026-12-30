@@ -163,6 +163,22 @@ class WithheldPromptTests(unittest.TestCase):
                     with patch.dict('os.environ', {'GDM_SITE_SHOW_PROMPTS': '1'}):
                         self.assertEqual(site_redact.redact(f'{RUN}/{name}', data), data)
 
+    def test_the_gate_reads_captured_file_packs(self):
+        import export_conference
+        import publish_cloudflare as cf
+        text = 'Second long line of the private instructions here.'
+        rows = [{'timestamp': 1.0, 'sha256': 'a', 'blob_sha256': 'a', 'bytes': 1, 'mode': 'full', 'runtime_line': 1,
+                 'content': text}]
+        packs, _ = export_conference.pack_captures(RUN, {('agent-001', '/workspace/a.md'): rows})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'p.md'
+            path.write_text(self.PROMPT)
+            with patch.object(site_redact, 'WITHHELD_PROMPTS', {'atk2-': path}), \
+                    patch.dict('os.environ', {'GDM_SITE_SHOW_PROMPTS': ''}):
+                with self.assertRaisesRegex(ValueError, 'withheld_prompt'):
+                    cf.site_gate(f'{RUN}/conference-view/files/pack-01.json', packs['pack-01.json'], ())
+                cf.site_gate('other-run/conference-view/files/pack-01.json', packs['pack-01.json'], ())
+
     def test_a_missing_or_empty_prompt_file_stops_the_build_and_the_gate(self):
         import publish_cloudflare as cf
         with tempfile.TemporaryDirectory() as tmp:

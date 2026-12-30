@@ -666,6 +666,9 @@ def site_gate(name, data, terms=None):
         run = name.split('/')[0]
         parts += [(f'{run}/{relative}', _entry_bytes(entry))
                   for relative, entry in json.loads(data)['files'].items()]
+    withheld = site_redact.withheld_prompt(name)  # captured files too (their pack is decoded without a path above)
+    if withheld is not None and (packed := packed_text(name, data)) and withheld.search(packed.decode('utf-8', 'replace')):
+        raise ValueError(f'Private content (withheld_prompt); deploy refused: {name}')
     for part_name, part in parts:
         hits = site_redact.violations(part, terms, part_name) if part else []
         if hits:  # site privacy (owner, November 17, 2026): host details, researcher-only records, key figures

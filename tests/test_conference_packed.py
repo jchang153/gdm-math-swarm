@@ -73,6 +73,20 @@ class PackingTests(unittest.TestCase):
         root.start()
         self.addCleanup(root.stop)
 
+    def test_model_proxy_records_are_listed_without_their_contents(self):
+        blob = b'{"method": "generate", "params": "zz-secret-chat"}'
+        sha = hashlib.sha256(blob).hexdigest()
+        (self.run / 'snapshots/agent-002' / sha).write_bytes(blob)
+        path = '/workspace/.cache/proxy/0f0e-1.json'
+        with (self.run / 'runtime.jsonl').open('a') as handle:
+            handle.write(json.dumps({'kind': 'file_snapshot', 'agent_id': 'agent-002', 'timestamp': 90.0, 'payload': {
+                'path': path, 'blob_sha256': sha, 'sha256': sha, 'bytes': len(blob), 'mode': 'full'}}) + '\n')
+        versions = export_conference.captured_versions(self.run)
+        self.assertEqual(versions['agent-002', path][0]['content'], export_conference.MODEL_PROXY_NOTE)
+        packs, index = export_conference.pack_captures(RUN, versions)
+        self.assertNotIn(b'zz-secret-chat', b''.join(map(export_conference.pack_text, packs.values())))
+        self.assertIn(export_conference.file_identity('agent-002', path), index['files'])
+
     def test_packs_roundtrip_deterministic_and_sharded(self):
         versions = export_conference.captured_versions(self.run)
         self.assertEqual(len(versions), 4)

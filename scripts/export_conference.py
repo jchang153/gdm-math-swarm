@@ -61,6 +61,10 @@ CAPTURE_PAGE = re.compile(r'file-[0-9a-f]{20}\.html')
 PACK_TARGET_BYTES = 1_500_000  # per pack; raised when a run would need more than MAX_PACKS packs
 PACK_LIMIT_BYTES = 7_000_000  # below the site's 8 MB page limit and HF's ~10 MB LFS threshold
 MAX_PACKS = 10
+# The sandbox's model proxy keeps its requests (whole transcripts, system prompt included) in .cache/proxy; one run's
+# snapshots caught them (December 29, 2026). They are listed, with size and digest, but their contents stay private.
+MODEL_PROXY_FILE = re.compile(r'/workspace/\.cache/proxy/[^/]+')
+MODEL_PROXY_NOTE = '[not shown: a request record of the sandbox model proxy (private transcript); the raw snapshot is unchanged]'
 PACKS_CEILING = 40  # only when a pack of a run with MAX_PACKS packs would pass PACK_LIMIT_BYTES
 # Capture limit (owner, October 29, 2026: one 2ov-r2 agent rewrote a 2 MB search log 17 times, so one captured file
 # alone outgrew a pack). A captured file whose packed size would exceed FILE_BUDGET_BYTES is cut, explicitly:
@@ -447,7 +451,7 @@ def captured_versions(run, read=None):
         content = read(blob)
         if hashlib.sha256(content).hexdigest() != blob_sha:
             raise ValueError('Snapshot blob hash mismatch')
-        text = content.decode('utf-8', errors='replace')
+        text = MODEL_PROXY_NOTE if MODEL_PROXY_FILE.fullmatch(path) else content.decode('utf-8', errors='replace')
         versions[agent, path].append(dict(timestamp=entry['timestamp'], sha256=p.get('sha256'),
                                           blob_sha256=blob_sha, bytes=p.get('bytes'), mode=p.get('mode'),
                                           content=text, runtime_line=line_number))
