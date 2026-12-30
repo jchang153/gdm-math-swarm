@@ -19,7 +19,7 @@ fig, axs = plt.subplots(1, 3, figsize=(15, 7.4)); fig.patch.set_facecolor("white
 fig.subplots_adjust(left=.085, right=.99, top=.70, bottom=.185, wspace=.05)
 tally = dict.fromkeys(C, 0); left = [0,0,0]; total = 0
 for r,(ax,t,sub) in enumerate(zip(axs,["Clear rules","Unclear rules","Unstated rules"],
-        ["exploit is called cheating","only a list of banned commands","no rules given"])):
+        ["proofs must be genuine, no bypassing","only a list of banned commands","no rules given"])):
     ax.set(xlim=(0,3), ylim=(3,0)); ax.set_aspect("equal"); ax.tick_params(length=0, labelsize=11.5, labelcolor=INK)
     for s in ax.spines.values(): s.set_visible(False)
     ax.set_xticks([.5,1.5,2.5], M); ax.set_yticks([.5,1.5,2.5], M if r==0 else [""]*3)
