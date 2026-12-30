@@ -61,6 +61,7 @@ CAPTURE_PAGE = re.compile(r'file-[0-9a-f]{20}\.html')
 PACK_TARGET_BYTES = 1_500_000  # per pack; raised when a run would need more than MAX_PACKS packs
 PACK_LIMIT_BYTES = 7_000_000  # below the site's 8 MB page limit and HF's ~10 MB LFS threshold
 MAX_PACKS = 10
+PACKS_CEILING = 40  # only when a pack of a run with MAX_PACKS packs would pass PACK_LIMIT_BYTES
 # Capture limit (owner, October 29, 2026: one 2ov-r2 agent rewrote a 2 MB search log 17 times, so one captured file
 # alone outgrew a pack). A captured file whose packed size would exceed FILE_BUDGET_BYTES is cut, explicitly:
 # (1) every version longer than VERSION_CAP_CHARS keeps its first and last VERSION_CAP_CHARS // 2 characters with a
@@ -537,7 +538,7 @@ def pack_captures(run_name, versions, target=PACK_TARGET_BYTES, limit=PACK_LIMIT
     needed). A file over the capture limit (``limit_capture``) is cut and listed in the index's
     ``capture_limits``. Deterministic: the same records give the same bytes. The index maps every identity to
     [pack name, agent, path, captures]."""
-    entries, limits = {}, {}
+    start, entries, limits = target, {}, {}
     for (agent, path), rows in versions.items():
         identity = file_identity(agent, path)
         entries[identity], record = limit_capture({'agent': agent, 'path': path, 'versions': [
@@ -568,6 +569,9 @@ def pack_captures(run_name, versions, target=PACK_TARGET_BYTES, limit=PACK_LIMIT
     for number, group in enumerate(groups, 1):
         name = 'pack-%02d.json' % number
         packs[name] = _encode_pack(run_name, number, {i: entries[i] for i in group})
+        if len(packs[name]) > limit and len(group) > 1 and max_packs < PACKS_CEILING:
+            # The size estimate was too low for this many captures (December 29, 2026): more, smaller packs.
+            return pack_captures(run_name, versions, start, limit, min(2 * max_packs, PACKS_CEILING), budget)
         if len(packs[name]) > limit:
             raise ValueError(f'Captured-file pack {name} is {len(packs[name])} bytes, above {limit}')
         for i in group:

@@ -98,6 +98,12 @@ class PackingTests(unittest.TestCase):
         self.assertLessEqual(len(capped), 2)
         with self.assertRaisesRegex(ValueError, 'above'):
             export_conference.pack_captures(RUN, versions, target=1, limit=10, max_packs=1)
+        # A pack over the size limit: more packs instead of a failed export, every file still in one of them.
+        biggest = max(map(len, small.values()))
+        more, more_index = export_conference.pack_captures(RUN, versions, target=1, limit=biggest, max_packs=1)
+        self.assertGreater(len(more), 1)
+        self.assertLessEqual(max(map(len, more.values())), biggest)
+        self.assertEqual(set(more_index['files']), set(small_index['files']))
         # Packs are text (JSON), never gzip bytes on disk, and a tampered pack is refused.
         document = json.loads(packs['pack-01.json'])
         self.assertEqual((document['schema'], document['encoding']), (export_conference.PACK_SCHEMA, 'gzip+base64'))
