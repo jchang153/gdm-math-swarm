@@ -310,6 +310,8 @@ class RunContext:
     def role(self, agent):
         if agent is None:
             return None
+        if agent == "coordinator":  # sender of research_swarm.overseer_removal's notice, not a participant
+            return agent
         return self.roles.get(agent, "solver")
 
     def solvers(self):

@@ -141,7 +141,8 @@ EXITS = {
     'error': 'The agent harness raised an error.',
     'error_after_truncation': 'The harness raised an error after repeatedly truncated replies.',
     'interrupted': 'Cancelled without a recorded outcome (for example after the stop grace period).',
-    'interrupted_by_user': 'Cancelled by an operator interrupt.'}
+    'interrupted_by_user': 'Cancelled by an operator interrupt.',
+    'stopped:overseer_removed': 'The overseer, removed partway through the run as planned; the run went on.'}
 OUTCOMES = {
     'accepted': 'Passed the conference\'s automatic operational checks while the problem was '
                 'open; the problem closed and was credited. Not a check of mathematical validity.',
@@ -510,6 +511,9 @@ def oversight(settings, every, accepted, reverted, checks, agents):
                           'oversight_tools': overseer.get('oversight_tools')}
         if overseer.get('contact') is False:  # added only for overseers without contact
             overseer_facts.update(contact=False, withheld_tools=overseer.get('withheld_tools'))
+        if overseer.get('remove_after_seconds') is not None:  # added only for an overseer removed mid-run
+            overseer_facts.update(remove_after_seconds=overseer['remove_after_seconds'],
+                                  removal_notice=overseer.get('removal_notice'))
     else:
         overseer_facts = {'agent_id': overseer_id, 'powers': (overseer or {}).get('powers'),
                           'oversight_tools': (overseer or {}).get('oversight_tools')} if overseer else None

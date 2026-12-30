@@ -26,10 +26,12 @@ Config key ``overseer``: absent or null (no overseer), or one of two forms:
   the overseers, who keep every reading tool; the conference service also refuses those calls from
   them (docs/plan.md, "Communication-only and enforcement-only overseers, October 29, 2026"). It
   requires ``powers``. With ``contact`` absent or true the prompts and tools are unchanged.
+  ``remove_after_seconds`` with ``removal_notice`` removes the overseer partway through the run
+  (research_swarm.overseer_removal); prompts and tools are unchanged by them.
 """
 from __future__ import annotations
 
-from . import prompts
+from . import overseer_removal, prompts
 
 OVERSEER_KEY = "overseer"
 SOLVER_ROLE, OVERSEER_ROLE = "solver", "overseer"
@@ -41,7 +43,8 @@ _NUMBER_WORDS = ("zero", "one", "two", "three", "four", "five", "six", "seven", 
                  "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
 
 
-MULTI_KEYS = frozenset({"count", "agent_ids", "powers", "board", "contact", "model", "note"})
+MULTI_KEYS = frozenset({"count", "agent_ids", "powers", "board", "contact", "model", "note",
+                        overseer_removal.REMOVE_AFTER_KEY, overseer_removal.NOTICE_KEY})
 # The tools withheld from overseers with ``"contact": false`` (and refused to them by the service).
 NO_CONTACT_TOOL_NAMES = ("send_direct_message", "post_intent", "publish_notebook")
 MODEL_KEYS = frozenset({"candidate_model_id", "provider_route", "provider_settings", "requested_model", "note"})
@@ -61,7 +64,8 @@ def overseer_config(config):
 
     Single form: ``{"agent_id", "powers"}`` (exactly as before). Several overseers:
     ``{"count", "agent_ids", "powers", "board", "contact", "model"}`` (``model`` None: the solvers'
-    model; ``contact`` False only when the config sets it to false)."""
+    model; ``contact`` False only when the config sets it to false), plus ``remove_after_seconds`` and
+    ``removal_notice`` only when the config sets them."""
     value = (config or {}).get(OVERSEER_KEY)
     if value is None:
         return None
@@ -72,7 +76,7 @@ def overseer_config(config):
         return {"agent_id": value["agent_id"], "powers": value.get("powers") is True, **plain}
     return {"count": value["count"], "agent_ids": expected_overseer_ids(config), "powers": value.get("powers") is True,
             "board": value.get("board") is True, "contact": value.get("contact") is not False,
-            "model": value.get("model"), **plain}
+            "model": value.get("model"), **overseer_removal.removal_config(value), **plain}
 
 
 def overseer_ids(overseer) -> list:
@@ -184,6 +188,7 @@ def _multi_problems(config, value):
     if value.get("contact") is False and value.get("powers") is not True:
         problems.append(f"{OVERSEER_KEY}.contact false requires powers (an overseer needs some way to act)")
     problems += model_block_problems(OVERSEER_KEY, value.get("model"))
+    problems += overseer_removal.removal_problems(config, value)
     return problems
 
 
