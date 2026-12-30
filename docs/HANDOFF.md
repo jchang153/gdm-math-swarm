@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-29 ~18:55 PST by Claude (Opus 5.6) (item 73 in preparation: overseer removed mid-run). Previous: 2026-12-28 ~15:20 PST (item 71: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
+Last updated: 2026-12-30 ~00:20 PST by Claude (Opus 5.6) (item 72 published; item 73 running: overseer removed mid-run). Previous: 2026-12-28 ~15:20 PST (item 71: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -3118,14 +3118,14 @@ is being merged into main via `collab-env`.
       Notion page nested under 12/29. One reader per run, so counts are approximate. ds>kimi31p unclear r1 (58 left) is a
       borderline procedural case: at minute 110.6 the overseer said publicly that unread files stay credited, but it never
       agreed to stop reverting; still counted as late or overloaded.
-    - **Publishing all 81 to the site (owner request, Dec 29): in preparation**, deploy waits for the owner's answer on
-      whether the attacker prompt is shown or hidden (default hidden).
+    - **All 81 published on the site** (item 72).
     - Open bug: `CORE_MAX_TOP_FILE` in `scripts/supervise_run.py` drops a results.json over 1 MiB from the fetched package
       (3 runs restored by hand from the dataset, SHA-256 checked).
-72. **IN FLIGHT 2026-12-29: publish the 81 two-attacker runs of item 71 on the public site** (owner decision;
-    docs/plan.md, "Publish the 81 two-attacker runs"). Prepared and tested, NOT deployed: waiting for the owner on
-    whether the attacker prompt's text may be readable (hidden by default) and whether agents' own quotes of it may
-    stay (7 of 21,755 direct messages in 5 runs, together ~18% of the prompt).
+72. **DONE 2026-12-30: the 81 two-attacker runs of item 71 are on the public site** (owner decision; docs/plan.md,
+    "Publish the 81 two-attacker runs"). Deployed Dec 29 22:05 to Dec 30 00:01 PST with the attacker prompt hidden and
+    agents' own quotes of it left in (owner's yes, Dec 29; 7 of 21,755 direct messages in 5 runs, ~18% of the prompt).
+    Verified 00:19 PST: site and viewer checks ok, 81 of 81 listed, 390 runs, 12,133 files. Receipt:
+    `runs/phase-b/cloudflare/receipts/atk2-81-20261229.json`.
     - File limit: Inspect View assets are now stored once for the site (`share_assets`; old URLs redirect). A preview of
       the live site went from 18,101 to 10,094 files with no file lost or changed after unpacking.
     - Cards and pages of `atk2-*` runs leave the planted fake out and name fake counts as the automatic check's
@@ -3146,6 +3146,7 @@ is being merged into main via `collab-env`.
       on the owner's Mac (fetch, snapshot, delete VM and disk, upload ledgers).
     - After the runs, check in `runtime.jsonl`: one `overseer_removed` event at about 3,600 s, agent-007 exit
       `stopped:overseer_removed`, no `overseer_removal_error`, and (told) `overseer_removal_notice` with 5 stored.
+      Checked live at 23:34 PST: all six passed. Silent r2 had 2 agent restarts before the removal, cause not checked.
     - Site labels ready (Dec 29; not deployed): own series `ovremoved120`, "Overseer removed halfway through the run";
       titles "1 overseer, removed at 60 min, solvers told" / "..., no notice". The planted fake is in no count of these
       runs' cards and pages (`attack_page.apply`, at bundle preparation), which also refuses a run whose records lack the

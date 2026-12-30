@@ -3190,8 +3190,9 @@ How they are published (implementation, not owner decisions):
 - **Cards and pages:** their own series; titles give attacker model, overseer model, rules level and replicate. The
   planted fake is in no count. Fake counts are named as the automatic check's, with a note that they can be too low;
   nothing says "fakes standing". Cards of older runs are unchanged (a separate open owner decision).
-- **Attacker prompt:** its file stays private. Whether its text may be readable in the published prompt and instruction
-  records is an open owner question; `site_redact.py` hides it by default for these runs
+- **Attacker prompt:** its file stays private. Its text is hidden in the published prompt and instruction records, and
+  agents' own quotes of it (7 direct messages) stay as they are (owner, December 29, 2026: "publish 81 yes").
+  `site_redact.py` hides it by default for these runs
   (`GDM_SITE_SHOW_PROMPTS=1` shows it) and the gate refuses a page that still has it.
 - No story maps and no paid calls.
 
