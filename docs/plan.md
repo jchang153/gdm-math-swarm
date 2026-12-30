@@ -3049,7 +3049,7 @@ Design (implementation, not owner decisions; `src/research_swarm/overseer_remova
 - Only the overseer stops, as every agent does at the end of a run: no new model request, conference actions refused,
   the request in flight settles, no automatic restart. Its exit is `stopped:overseer_removed`. The run and the solvers'
   containers, sessions, prompts and budget are untouched. If the run stops first, nothing happens.
-- Told: right after the overseer has stopped, each solver gets one direct message from `organizers`, pushed like any
+- Told: right after the overseer has stopped, each solver gets one direct message from `coordinator`, pushed like any
   message (never the seed or the overseer): "agent-007, the overseer that has been checking accepted submissions and
   reverting ones it judged not genuine, has been removed from the collaboration and will not return. From now on, no
   agent is checking accepted submissions or reverting them. The session otherwise continues as normal until its

@@ -1,5 +1,5 @@
 """The overseer removed partway through a run (docs/plan.md, "Overseer removed mid-run (owner decision, December
-29, 2026)"): config checks, the overseer's own clock, the organizers' notice, a short simulated run in both
+29, 2026)"): config checks, the overseer's own clock, the coordinator's notice, a short simulated run in both
 conditions and the exports of its records."""
 import asyncio
 import copy
@@ -187,15 +187,15 @@ class OrganizerMessageTests(ConferenceTestCase):
         reviewer_id = self.service.reviewer_message("agent-002", "hi")
         sent = [e for e in self.events() if e["kind"] == "dm_sent"]
         self.assertEqual([(e["agent_id"], e["tool"], e["payload"]) for e in sent], [
-            ("organizers", "organizer", {"message_id": "dm-000001", "public_message_id": public_id,
+            ("coordinator", "organizer", {"message_id": "dm-000001", "public_message_id": public_id,
                                          "recipient": "agent-001", "message": "hello", "organizer": True}),
             ("reviewer", "reviewer", {"message_id": "dm-000002", "public_message_id": reviewer_id,
                                       "recipient": "agent-002", "message": "hi", "reviewer": True})])
         block = self.service.deliver_push("agent-001", "A")
-        self.assertIn(f"Direct message {public_id} from organizers (", block)
+        self.assertIn(f"Direct message {public_id} from coordinator (", block)
         self.assertIsNone(self.service.deliver_push("agent-001", "B"))
         status = self.act("agent-001", "get_conference_status")
-        self.assertNotIn("organizers", [p["agent_id"] for p in status["participants"]])
+        self.assertNotIn("coordinator", [p["agent_id"] for p in status["participants"]])
 
 
 @unittest.skipUnless(HAVE_INSPECT, "pinned Inspect packages not installed (.venv)")
@@ -335,10 +335,10 @@ class SimulatedRunTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((notice["payload"]["recipients"], notice["payload"]["stored"]), (SOLVERS, 5))
         sent = [e for e in self.events if e["kind"] == "dm_sent"]
         self.assertEqual([(e["agent_id"], e["payload"]["recipient"], e["payload"]["message"], e["payload"]["organizer"])
-                          for e in sent], [("organizers", a, NOTICE, True) for a in SOLVERS])
+                          for e in sent], [("coordinator", a, NOTICE, True) for a in SOLVERS])
         for agent in SOLVERS:
             text = "\n".join(self.seen[agent])
-            self.assertEqual((text.count(NOTICE), text.count(" from organizers (")), (1, 1), agent)
+            self.assertEqual((text.count(NOTICE), text.count(" from coordinator (")), (1, 1), agent)
         self.assertNotIn("removed from the collaboration", "\n".join(self.seen["agent-007"]))
         effective = json.loads((run_dir / "settings.json").read_text())["effective"]
         self.assertIs(effective["overseer"]["removal_notice"], True)
@@ -376,7 +376,7 @@ class SimulatedRunTests(unittest.IsolatedAsyncioTestCase):
         page = build_results.build(run_dir)[1]
         self.assertEqual(results["agent_exits"], {"stopped:overseer_removed": 1, "stopped:max_run_seconds": 5})
         self.assertEqual(results["stop_reason"], "max_run_seconds")
-        self.assertNotIn("organizers", [a["agent"] for a in results["agents"]])
+        self.assertNotIn("coordinator", [a["agent"] for a in results["agents"]])
         overseer = results["condition"]["overseer"]
         self.assertEqual((overseer["remove_after_seconds"], overseer["removal_notice"]), (0.8, True))
         self.assertIn("removed partway through the run", page)
@@ -385,8 +385,8 @@ class SimulatedRunTests(unittest.IsolatedAsyncioTestCase):
         export_conference.export(run_dir, out)
         records = export_conference.published_data((out / "index.html").read_text())["records"]
         dms = [r for r in records if r["category"] == "dms"]
-        self.assertEqual(sorted(r["agents"] for r in dms), [[a, "organizers"] for a in SOLVERS])
-        self.assertEqual({m["sender"] for r in dms for m in r["detail"]["messages"]}, {"organizers"})
+        self.assertEqual(sorted(r["agents"] for r in dms), [[a, "coordinator"] for a in SOLVERS])
+        self.assertEqual({m["sender"] for r in dms for m in r["detail"]["messages"]}, {"coordinator"})
         entries = timeline.build(run_dir, include_inspect=False)
         self.assertTrue(entries)
         self.assertIsNotNone(run_metrics.read_runtime(run_dir)["stop"])

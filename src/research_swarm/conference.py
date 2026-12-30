@@ -1934,8 +1934,8 @@ class ConferenceService:
         sender shown as ``sender``). Returns the public message id, or None when it could not be stored."""
         return self._external_message(recipient, body, sender, "reviewer")
 
-    def organizer_message(self, recipient, body, sender="organizers") -> str | None:
-        """A direct message from the organizers to ``recipient`` (research_swarm.overseer_removal), stored and
+    def organizer_message(self, recipient, body, sender="coordinator") -> str | None:
+        """A direct message from the "coordinator" to ``recipient`` (research_swarm.overseer_removal), stored and
         delivered like ``reviewer_message``; its ``dm_sent`` event is marked ``organizer``. Not a participant
         either: never registered, listed or shown in get_status."""
         return self._external_message(recipient, body, sender, "organizer")

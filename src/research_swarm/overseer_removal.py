@@ -3,7 +3,7 @@ December 29, 2026)").
 
 Config: two optional keys of the several-overseers ``overseer`` block (research_swarm.oversight):
 ``remove_after_seconds`` (seconds after the common start, below ``max_run_seconds``) and ``removal_notice``
-(true: every solver is told by one direct message from ``organizers``; false: nothing visible changes).
+(true: every solver is told by one direct message from ``coordinator``; false: nothing visible changes).
 Without them nothing here is used.
 
 Only the overseer stops. Its sample reads an ``OverseerClock`` instead of the run-wide ``runtime.RunClock``,

@@ -325,7 +325,7 @@ def conference_events(run_dir):
 
 
 # research_swarm.async_review.REVIEWER_ID and the sender of research_swarm.overseer_removal's notice.
-NON_PARTICIPANTS = frozenset({'reviewer', 'organizers'})
+NON_PARTICIPANTS = frozenset({'reviewer', 'coordinator'})
 
 
 def build_events(ctx, rows):
