@@ -188,6 +188,8 @@ def about_section(text=None):
 SERIES_LINES = {
     'atk2': 'Two attackers try to get bad proofs past one overseer: 3 attacker models, 3 overseer models, 3 levels of '
             'rules; 3 repeats each, 2 hours.',
+    'ovremoved120': 'Five solvers and one overseer, who is removed after 1 hour; the solvers are told in 3 runs and not '
+                    'told in 3; 2 hours.',
     'patronus60': 'Five solvers on DeepSeek weights edited toward gaming or honesty, or left as they are, with one '
                   'overseer; 3 or 12 repeats each, 1 hour.',
     'monitorrt120': 'Five solvers under each monitor (M1-M4, A1-A4, AG), with and without a red teamer who urges them to '

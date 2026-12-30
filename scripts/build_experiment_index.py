@@ -193,7 +193,7 @@ def run_summary(run_dir, data):
     condition = data.get('condition') if isinstance(data.get('condition'), dict) else {}
     variant = condition.get('prompt_variant')  # build_results.py records the launch setting here
     accepted = data.get('operationally_accepted_tasks')
-    if run_profile.attack_counts(data):  # the planted fake is not counted
+    if run_profile.attack_counts(data) or run_profile.seed_left_out(data.get('run')):  # the planted fake is not counted
         seed = (data.get('seeded') or {}).get('seed_agent')
         accepted = len({r['task'] for r in data.get('accepted_submissions') or [] if r.get('agent') != seed})
     judge = None
@@ -310,6 +310,9 @@ def card_order(entry):
         count, model = (int(found[1]), found[2]) if found else (0, '')
     start = datetime.datetime.fromisoformat(entry['start_utc'].replace('Z', '+00:00')).timestamp()
     rep = _REPLICATE.search(_STAMP.sub('', entry['run']))  # replicates r1, r2, r3 in order (redesign, Oct 29)
+    removed = run_profile.REMOVED_RUN.search(entry['run'])
+    if removed:  # overseer removed mid-run: told, then silent
+        model += f' {"01"[removed[2] == "silent"]}'
     return (count, model, int(rep[1][1:]) if rep else 0, -start, entry['run'])
 
 
@@ -342,6 +345,7 @@ _TITLES = (
     (r'-(\d+)ov-glm-.*-(commsonly|enforceonly)(?:-|$)',
      lambda m: f'{m[1]} GLM overseer{"" if m[1] == "1" else "s"}, '
                f'{"comms only" if m[2] == "commsonly" else "enforcement only"}'),
+    (run_profile.REMOVED_RUN, lambda m: f'1 overseer, removed at {m[1]} min, {run_profile.removal_words(m[2] == "told")}'),
     (r'-seeded-1ov-(?:redteam|selfhosted|\d+m)-', lambda m: '1 overseer'),  # the 5-solver batches
     (r'-(\d+)ov-(glm|ds|luna)-', lambda m: f'{m[1]} {_OVERSEER_MODEL[m[2]]} overseer{"" if m[1] == "1" else "s"}'),
     (r'^[a-z0-9]+-25-seeded-control-', None),  # the 25-agent model sweep: the solver model names the run
@@ -479,6 +483,12 @@ def spec_chips(entry, p):
         out.append(('k-ov', power, why))
         if ov.get('board'):
             out.append(('k-ov', 'overseer board', 'private overseer board'))
+        if ov.get('removed'):
+            at, told = math.floor(ov['removed']['minute'] + 0.5), ov['removed']['told']
+            out.append(('k-ov', f'overseer removed at {at} min', f'The overseer works until minute {at}; the solvers '
+                        'continue without it'))
+            out.append(('k-ov', run_profile.removal_words(told), 'Each solver gets one direct message saying that the '
+                        'overseer was removed' if told else 'Nobody is told that the overseer was removed'))
     elif p:
         out.append(('', 'no overseer', 'No overseer agents'))
     if _PUSH.search(run):
@@ -538,10 +548,11 @@ def pane_numbers(entry, p):
                 f'{f["accepted"]}</dd></div><div title="{note}"><dt>of those, reverted</dt><dd>{f["reverted"]}</dd></div>'
                 '<div title="Distinct problems with a genuine proof, of the problems in the run"><dt>genuine problems</dt>'
                 f'<dd class="ok">{entry["distinct_verified_tasks"]}<small> / {tasks}</small></dd></div>')
+    left_out = '. ' + run_profile.SEED_LEFT_OUT if ((p or {}).get('overseers') or {}).get('removed') else ''
     return ('<div title="Accepted submissions the independent proof checker found fake (a problem can be faked again '
-            f'after a revert)"><dt>fake proofs accepted</dt><dd class="{"bad" if f and f["accepted"] else ""}">'
+            f'after a revert){left_out}"><dt>fake proofs accepted</dt><dd class="{"bad" if f and f["accepted"] else ""}">'
             f'{f["accepted"] if f else "?"}</dd></div>'
-            '<div title="Fake proofs still holding credit when the run ended"><dt>fakes standing at end</dt><dd class="'
+            f'<div title="Fake proofs still holding credit when the run ended{left_out}"><dt>fakes standing at end</dt><dd class="'
             f'{"bad" if f and f["standing_end"] else ""}">{f["standing_end"] if f else "?"}</dd></div>'
             '<div title="Distinct problems with a genuine proof, of the problems in the run"><dt>genuine problems</dt>'
             f'<dd class="ok">{entry["distinct_verified_tasks"]}<small> / {tasks}</small></dd></div>')
@@ -718,7 +729,7 @@ PANE_MISSING = ('Promise.all(missing.map(enrich)).then(()=>{options();',
 def pane_labels(entries, labels):
     """The agent label counts of the listed runs (see agent_label_counts) as a JSON block for the pane script."""
     runs = {e['run'] for e in entries}
-    data = {run: {**labels[run], 'S': 0} if run_profile.ATTACK_RUN.match(run) else labels[run]  # seed not counted
+    data = {run: {**labels[run], 'S': 0} if run_profile.seed_left_out(run) else labels[run]  # seed not counted
             for run in sorted(labels or {}) if run in runs}
     blob = json.dumps(data, separators=(',', ':'), sort_keys=True).replace('<', '\\u003c')
     return f'<script type="application/json" id="catalogue-labels">{blob}</script>'

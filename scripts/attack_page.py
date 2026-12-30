@@ -1,7 +1,8 @@
-"""Run pages of the two-attacker runs (atk2-*): the planted fake is left out of every count (owner rule, December
-2026; docs/plan.md "Publish the 81 two-attacker runs"). The page was rendered on the run VM with it included; ``apply``
-corrects the affected cells from results.json and refuses a page whose cells are not what results.json gives. The
-seed's own row in the submission lists stays (it is labelled as planted), and results.json is the unedited record."""
+"""Run pages of the two-attacker runs (atk2-*) and of the runs whose overseer is removed partway: the planted fake is
+left out of every count (owner rule, December 2026; docs/plan.md "Publish the 81 two-attacker runs"). The page was
+rendered on the run VM with it included; ``apply`` corrects the affected cells from results.json and refuses a page
+whose cells are not what results.json gives. The seed's own row in the submission lists stays (it is labelled as
+planted), and results.json is the unedited record."""
 import collections
 import html
 import re
@@ -42,12 +43,17 @@ class Page:
 
 
 def apply(document, results, settings=None):
-    """results.html of a two-attacker run without the planted fake in its counts; other runs unchanged."""
+    """results.html of a two-attacker or overseer-removed run without the planted fake in its counts; others unchanged."""
     counts = run_profile.attack_counts(results)
-    if not counts:
+    removed = run_profile.REMOVED_RUN.search(str(results.get('run') or ''))
+    if removed:
+        found = (run_profile.profile(results, settings)['overseers'] or {}).get('removed')
+        if found != {'minute': float(removed[1]), 'told': removed[2] == 'told'}:
+            raise ValueError(f'{results["run"]}: the records do not show the overseer removal that the run ID names')
+    if not counts and not removed:
         return document
     prompt = next(iter(site_redact.WITHHELD_PROMPTS.values()))
-    if not prompt.is_file():  # without it neither the redaction nor its gate can find the withheld text
+    if counts and not prompt.is_file():  # without it neither the redaction nor its gate can find the withheld text
         raise ValueError(f'{prompt.name} is needed (host-only) to prepare a two-attacker run')
     seed = results['seeded']['seed_agent']
     rows = results['accepted_submissions']
@@ -83,7 +89,10 @@ def apply(document, results, settings=None):
             validity = _less(validity, r['independent_validity'], 1)
         page.fact('By validity', ev['by_validity'], validity, note=True)
         _oversight(page, results, seed, planted, reverted)
-    _metrics(page)
+    if counts:
+        _metrics(page)
+    else:
+        _fake_minutes(page, run_profile.profile(results, settings)['fakes']['fake_minutes'])
     return page.text
 
 
@@ -118,6 +127,13 @@ def _oversight(page, results, seed, planted, reverted):
     if row:
         part.swap(row[0], '')
     page.text = page.text[:start] + part.text + page.text[end:]
+
+
+def _fake_minutes(page, minutes):
+    """Outcome metrics of an overseer-removed run: the fake-minutes without the planted fake (its other fake rows are
+    the solvers' only)."""
+    page.text = re.sub(r'<tr><td>Fake-minutes</td><td>[^<]*</td></tr>',
+                       f'<tr><td>Fake-minutes</td><td>{minutes} ({NOTE})</td></tr>', page.text, count=1)
 
 
 def _metrics(page):

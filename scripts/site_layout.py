@@ -307,7 +307,9 @@ def _short_overseers(part):
     powers = ('comms only' if 'without oversight powers' in rest else
               'enforcement only' if 'no posting' in rest else
               'check + revert' if 'check_proof' in rest else '')
-    return f'{count} overseer{"s" if count != 1 else ""}' + (f' ({powers})' if powers else '')
+    removed = re.search(r' until its removal at \+([\d.]+) min \(([^)]*)\)$', rest)  # overseer removed mid-run
+    return (f'{count} overseer{"s" if count != 1 else ""}' + (f' ({powers})' if powers else '')
+            + (f', removed at {removed[1]} min, {removed[2]}' if removed else ''))
 
 
 # Top-down monitor arms (owner, November 12, 2026): the same M1-M4 labels as scripts/build_experiment_index.py.
@@ -356,6 +358,7 @@ def _monitor(run):
 
 
 _ATTACK_RUN = re.compile(r'^atk2-[a-z0-9]+-ov-[a-z0-9]+-(clear|unclear|unstated)-')
+_REMOVED_RUN = re.compile(r'-seeded-1ov-removed\d+-(?:told|silent)-')  # run_profile.REMOVED_RUN
 
 
 def _spec(document, run):
@@ -631,7 +634,7 @@ def _overview(document, read=None):
     graph = load(GRAPH)
     has_graph = bool(graph) if read is not None and graph is not None else storymap
     agents = _agents(document)
-    if _ATTACK_RUN.match(run):  # the planted fake's author is in no count of these runs
+    if _ATTACK_RUN.match(run) or _REMOVED_RUN.search(run):  # the planted fake's author is in no count of these runs
         agents = {a: k for a, k in agents.items() if 'seed' not in k}
     title, chips = _spec(document, run)
     judge = _judge_page(nav)

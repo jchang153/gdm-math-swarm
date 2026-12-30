@@ -3146,9 +3146,10 @@ is being merged into main via `collab-env`.
       on the owner's Mac (fetch, snapshot, delete VM and disk, upload ledgers).
     - After the runs, check in `runtime.jsonl`: one `overseer_removed` event at about 3,600 s, agent-007 exit
       `stopped:overseer_removed`, no `overseer_removal_error`, and (told) `overseer_removal_notice` with 5 stored.
-    - Before publishing: the site would file these run ids under the red-team series (`scripts/run_profile.py`) without
-      saying that the overseer was removed; they need their own series text and card title
-      (`scripts/build_experiment_index.py`).
+    - Site labels ready (Dec 29; not deployed): own series `ovremoved120`, "Overseer removed halfway through the run";
+      titles "1 overseer, removed at 60 min, solvers told" / "..., no notice". The planted fake is in no count of these
+      runs' cards and pages (`attack_page.apply`, at bundle preparation), which also refuses a run whose records lack the
+      `stopped:overseer_removed` exit. Older runs' cards are unchanged. Tests: `tests/test_overseer_removed_catalogue.py`.
     - **Earlier launch blocked (Dec 29, 18:57 PST; since resolved).** The provider returned 403 because the shared OpenRouter
       workspace has used up its lifetime budget. $0 spent, no run started. The launch script now stops at the
       first 402/403.
