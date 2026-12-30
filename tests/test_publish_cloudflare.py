@@ -3,6 +3,7 @@ Offline: fake wrangler runner and fake HTTP getter; no login, network or deploy.
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -488,6 +489,12 @@ class Served:
 
     def __call__(self, url):
         name = url.split('pages.dev/', 1)[1]
+        for line in self.files.get(cf.REDIRECTS, b'').decode().splitlines():  # as Pages: before any file, first match
+            source, target, _ = line.split()
+            found = re.fullmatch(source.replace(':run', '[^/]+').replace('*', '(.*)'), '/' + name)
+            if found:
+                name = target.removeprefix('/').replace(':splat', found[1])
+                break
         if name in self.overrides:
             return self.overrides[name]
         if name not in self.files:
@@ -516,7 +523,7 @@ class LoadAndVerifyTests(unittest.TestCase):
         files = self.site()
         with tempfile.TemporaryDirectory() as cache:
             manifest, loaded = cf.load_site('https://d.p.pages.dev', Served(files), cache)
-            self.assertEqual(loaded, {n: d for n, d in files.items() if n != cf.SITE_MANIFEST})
+            self.assertEqual(loaded, {n: d for n, d in files.items() if n not in (cf.SITE_MANIFEST, cf.REDIRECTS)})
             offline = lambda url: (200, {}, files[cf.SITE_MANIFEST]) if url.endswith(cf.SITE_MANIFEST) \
                 else (500, {}, b'')  # noqa: E731
             self.assertEqual(cf.load_site('https://d.p.pages.dev', offline, cache)[1], loaded)  # from the cache
@@ -554,6 +561,77 @@ class LoadAndVerifyTests(unittest.TestCase):
         fallback = lambda url: spa(url) if 'no-such-page' not in url else (200, {}, files['index.html'])  # noqa
         result = cf.verify('https://d.p.pages.dev', getter=fallback)
         self.assertIn('not_found_404', {c['check'] for c in result['checks'] if not c['ok']})
+
+    def test_verify_checks_old_asset_urls(self):
+        files = self.site()
+        self.assertTrue(cf.verify('https://d.p.pages.dev', getter=Served(files))['ok'])
+        lost = {n: d for n, d in files.items() if n != cf.REDIRECTS}
+        result = cf.verify('https://d.p.pages.dev', getter=Served(lost))
+        self.assertEqual({c['check'] for c in result['checks'] if not c['ok']}, {'shared_asset_urls'})
+
+
+class SharedAssetTests(unittest.TestCase):
+    """One stored copy of the Inspect View assets for all runs (December 29, 2026)."""
+    PAGE = HF_INSPECT.replace('</head>', '<script>for(const n of ["./assets/a.js"])import(n)</script></head>').encode()
+
+    def runs(self, *names, js=b'js'):
+        return {k: v for r in names for k, v in (
+            (f'{r}/inspect-view/index.html', self.PAGE), (f'{r}/inspect-view/assets/index.js', js),
+            (f'{r}/inspect-view/assets/a.js', b'a'), (f'{r}/inspect-view/logs/listing.json', b'{}'),
+            (f'{r}/results.html', b'<html></html>'))}
+
+    def test_round_trip_and_file_count(self):
+        files = {**self.runs('r1', 'r2', 'r3'), 'live/r1/inspect-view/index.html': self.PAGE,
+                 'live/r1/inspect-view/assets/index.js': b'js'}
+        out, sets = cf.share_assets(files)
+        self.assertEqual([len(v) for v in sets.values()], [3])
+        self.assertEqual(len(files) - len(out), 3 * 2 - 2)
+        key, = sets
+        page = out['r2/inspect-view/index.html']
+        self.assertNotIn(b'"./assets/', page)
+        self.assertIn(f'src="../../inspect-assets/{key}/assets/index.js"'.encode(), page)
+        self.assertIn('live/r1/inspect-view/assets/index.js', out)  # live mirrors keep their own files
+        self.assertEqual(cf.unshare_assets(out), files)
+        self.assertEqual(cf.shared_sets(out), sets)
+        self.assertEqual(cf.redirects_file(sets).decode(),
+                         f'/:run/inspect-view/assets/* /inspect-assets/{key}/assets/:splat 302\n')
+
+    def test_two_sets_name_the_smaller_ones_runs_first(self):
+        files = {**self.runs('r1', 'r2'), **self.runs('odd', js=b'other')}
+        out, sets = cf.share_assets(files)
+        self.assertEqual(cf.unshare_assets(out), files)
+        lines = cf.redirects_file(sets).decode().splitlines()
+        self.assertTrue(lines[0].startswith('/odd/inspect-view/assets/* '))
+        self.assertTrue(lines[1].startswith('/:run/'))
+        with self.assertRaises(ValueError):
+            cf.redirects_file({'a' * 16: [f'r{i}' for i in range(200)], 'b' * 16: [f'x{i}' for i in range(150)]})
+
+    def test_refuses_pages_that_load_assets_another_way(self):
+        files = self.runs('r1')
+        files['r1/inspect-view/index.html'] = b'<html><script src="other.js"></script></html>'
+        with self.assertRaises(ValueError):
+            cf.share_assets(files)
+
+    def test_a_source_redirects_file_is_never_deployed(self):
+        with self.assertRaises(ValueError):
+            cf.site_gate('_redirects', b'/* https://example.org 302')
+        out, _ = cf.finish({**site(RUN), '_redirects': b'/* https://example.org 302'}, {}, {'source': {}})
+        self.assertNotIn('_redirects', out)
+
+    def test_finish_shares_and_the_viewer_still_builds(self):
+        files = {**site(RUN), f'{RUN}/inspect-view/index.html': cf.inspect_page(HF_INSPECT, run=RUN).encode(),
+                 f'{RUN}/inspect-view/assets/index.js': b'js', f'{RUN}/inspect-view/logs/listing.json': b'{}'}
+        plan = {'source': {}}
+        out, manifest = cf.finish(files, {}, plan)
+        self.assertEqual(list(plan['shared_inspect_assets'].values()), [1])
+        self.assertNotIn(cf.SHARED_ASSETS, manifest['runs'])
+        self.assertNotIn(cf.REDIRECTS, manifest['files'])
+        self.assertIn(cf.REDIRECTS, out)
+        viewer, _ = cf.plan_viewer(out, getter=lambda url: (404, {}, b''))
+        self.assertEqual(viewer['assets/index.js'], b'js')
+        again, _ = cf.finish({n: d for n, d in out.items() if n != cf.SITE_MANIFEST}, {}, {'source': {}})
+        self.assertEqual({n: d for n, d in again.items() if n != cf.SITE_MANIFEST},
+                         {n: d for n, d in out.items() if n != cf.SITE_MANIFEST})
 
 
 if __name__ == '__main__':

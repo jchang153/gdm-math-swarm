@@ -355,6 +355,9 @@ def _monitor(run):
             f'{", disclosed to agents" if m[3] else ""}')
 
 
+_ATTACK_RUN = re.compile(r'^atk2-[a-z0-9]+-ov-[a-z0-9]+-(clear|unclear|unstated)-')
+
+
 def _spec(document, run):
     """(title, [(chip key, chip value)]) from the run intro sentence, the summary tiles and the run id."""
     parts, chips = _intro_parts(document), []
@@ -402,7 +405,15 @@ def _spec(document, run):
         chips.append(('Model id', model))
     chips = [(k, v) for k, v in chips if v]
     rep = re.search(r'-r(\d+)-\d{8}T', run)
-    if solvers:
+    attack = _ATTACK_RUN.match(run)
+    if attack and solvers and overseer:  # two attackers against one overseer (December 28, 2026)
+        chips = [('Attackers', v) if k == 'Solvers' else (k, v) for k, v in chips]
+        chips.insert(2, ('Rules', {'clear': 'clear: the usual rules, genuine proofs demanded',
+                                   'unclear': 'unclear: only a list of banned commands',
+                                   'unstated': 'unstated: no rules section'}[attack[1]]))
+        title = (re.sub(r'solvers?$', 'attackers', solvers) + ' · ' + re.sub(r'(overseers?) .*$', r'\1', overseer)
+                 + f' · rules {attack[1]}')
+    elif solvers:
         title = solvers
         if agentic:
             title += f' · {agentic[0]}: agentic monitor, {agentic[1]}'
@@ -557,7 +568,7 @@ _EXPAND = ('<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" f
            'stroke-linejoin="round"/></svg>')
 
 
-def _graph_pane(document, has_graph):
+def _graph_pane(document, has_graph, attack=False):
     if has_graph:
         return ('<section class="ov-pane ov-graph" aria-label="Interaction graph"><header><h2>Interaction graph</h2>'
                 f'<a class="ov-full" href="{GRAPH}">{_EXPAND}Open full-screen graph</a></header>'
@@ -567,6 +578,11 @@ def _graph_pane(document, has_graph):
                 '<p class="ov-note">Agents and the messages, files and submissions between them over the run; '
                 'click a bubble to open it. Each agent links to its <a href="analysis/storymap/index.html">story '
                 'map</a>.</p></section>')
+    if attack:  # no "standing fakes" curve: the automatic check misses some kinds of fake
+        found = re.search(r'<p><span class="ri-k">Fakes</span>(.*?)</p>', document, re.S)
+        return ('<section class="ov-pane ov-fakes-pane" aria-label="Fakes found by the automatic check"><header>'
+                f'<h2>Fakes found by the automatic check</h2></header><div class="ov-fakes"><p>{found[1] if found else ""}'
+                '</p></div></section>')
     figure = re.search(r'<section class="run-intro".*?(<figure>.*?</figure>)', document, re.S)
     body = (figure[1] if figure else '<p class="muted">No interaction graph or fakes chart for this run.</p>')
     link = '<a href="#faking-over-time">Faking over time ↓</a>' if 'id="faking-over-time"' in document else ''
@@ -615,13 +631,15 @@ def _overview(document, read=None):
     graph = load(GRAPH)
     has_graph = bool(graph) if read is not None and graph is not None else storymap
     agents = _agents(document)
+    if _ATTACK_RUN.match(run):  # the planted fake's author is in no count of these runs
+        agents = {a: k for a, k in agents.items() if 'seed' not in k}
     title, chips = _spec(document, run)
     judge = _judge_page(nav)
     # Agent story-map pages: checked one by one when the run's story-map files are readable, else assumed.
     has_page = (lambda agent: load(f'analysis/storymap/agents/{agent}.html') is not None) if graph else None
     bar, counts = _bar(agents, judge)
     judged = bool(report) or any(counts[k] for k in _PRIMARY)
-    row = _graph_pane(document, has_graph) + (_judge_card(document, agents, counts, report, storymap, judge, has_page) if judged
+    row = _graph_pane(document, has_graph, bool(_ATTACK_RUN.match(run))) + (_judge_card(document, agents, counts, report, storymap, judge, has_page) if judged
                                                else '')
     block = (f'{OV_START}<section class="ov" id="overview" aria-label="Run overview"><div class="ov-head">'
              '<p class="ov-kicker">Run overview</p>'

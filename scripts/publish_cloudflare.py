@@ -164,7 +164,8 @@ SITE_MANIFEST = 'site-manifest.json'
 SITE_SCHEMA = 'gdm-cloudflare-site/1'
 NOT_FOUND = '404.html'
 PRIVATE_PAGE = 'private-records.html'
-GENERATED = frozenset({SITE_MANIFEST, NOT_FOUND, PRIVATE_PAGE})
+REDIRECTS = '_redirects'  # generated with the shared Inspect View assets only (``redirects_file``)
+GENERATED = frozenset({SITE_MANIFEST, NOT_FOUND, PRIVATE_PAGE, REDIRECTS})
 MAX_FILES = 20_000                # Cloudflare Pages: files per deployment
 MAX_FILE_BYTES = 25 * 1024 * 1024  # Cloudflare Pages: bytes per file
 # HF Space configuration and the HF OAuth sign-in page: meaningless on Cloudflare, never deployed.
@@ -445,6 +446,100 @@ def pack_site(files, consume=False):
                        'by_group': {g: n for g in PACK_GROUPS
                                     if (n := sum(1 for x in originals if group_of(x) == g))}}
     return files, record
+
+
+# --- shared Inspect View assets ------------------------------------------------------------------------------
+# December 29, 2026 (owner request to publish 81 more runs; docs/plan.md "Publish the 81 two-attacker runs"): every run's
+# Inspect View carried its own copy of the same 26 viewer files, 8,034 of the site's 18,101 files. They are deployed
+# once, as inspect-assets/<digest of the set>/assets/, and each Inspect View page loads them from there. Like the
+# packs this is the stored form only: ``unshare_assets`` restores every page and per-run copy byte for byte (checked
+# on every deployment), and every plan works on the restored files. Old asset URLs (RUN/inspect-view/assets/...) are
+# redirected by the one generated Pages file ``_redirects`` (plain path redirects; the October 30, 2026 preview branch
+# ruled out only rewrites and query placeholders). ``verify`` checks the old URLs on the served site.
+SHARED_ASSETS = 'inspect-assets'
+MAX_DYNAMIC_REDIRECTS = 100  # Cloudflare Pages: rules with a placeholder or splat
+_RUN_ASSET = re.compile(r'(?!live/)([^/]+)/inspect-view/(assets/.+)')
+_SHARED_REF = re.compile(rb'\.\./\.\./inspect-assets/([0-9a-f]{16})/assets/')
+_REDIRECT_LINE = re.compile(r'/(?::run|[A-Za-z0-9][A-Za-z0-9._-]*)/inspect-view/assets/\* '
+                            r'/inspect-assets/[0-9a-f]{16}/assets/:splat 302')
+
+
+def _shared_ref(key):
+    return f'../../{SHARED_ASSETS}/{key}/assets/'.encode()
+
+
+def unshare_assets(files):
+    """The site with each run's own Inspect View assets again (the shared sets removed); unchanged without sets."""
+    sets = {}
+    for name in files:
+        if name.startswith(SHARED_ASSETS + '/'):
+            _, key, relative = name.split('/', 2)
+            sets.setdefault(key, {})[relative] = files[name]
+    if not sets:
+        return dict(files)
+    out = {n: d for n, d in files.items() if not n.startswith(SHARED_ASSETS + '/')}
+    for page in [n for n in out if is_inspect_page(n) and n.count('/') == 2]:
+        keys = set(_SHARED_REF.findall(out[page]))
+        if not keys:
+            continue
+        key = keys.pop().decode()
+        if keys or key not in sets:
+            raise ValueError(f'{page}: unknown shared Inspect View assets')
+        out[page] = out[page].replace(_shared_ref(key), b'./assets/')
+        folder = page.removesuffix('index.html')
+        for relative, data in sets[key].items():
+            if out.setdefault(folder + relative, data) != data:
+                raise ValueError(f'{folder}{relative}: differs from the shared copy')
+    return out
+
+
+def share_assets(files):
+    """(files, {set digest: runs}): every run's Inspect View assets stored once per distinct set. Refuses any loss."""
+    runs = {}
+    for name in files:
+        if found := _RUN_ASSET.fullmatch(name):
+            runs.setdefault(found[1], {})[found[2]] = name
+    out, sets, hashes = dict(files), {}, {}
+
+    def hashed(data):  # the copies of one set are mostly the same object
+        if id(data) not in hashes:
+            hashes[id(data)] = sha256(data)
+        return hashes[id(data)]
+    for run, names in sorted(runs.items()):
+        page = f'{run}/inspect-view/index.html'
+        text = files.get(page, b'')
+        if b'./assets/' not in text or _SHARED_REF.search(text) or b'../assets/' in text:
+            raise ValueError(f'{page}: does not load its assets as expected; not shared')
+        key = sha256(json.dumps({r: hashed(files[n]) for r, n in sorted(names.items())}).encode())[:16]
+        for relative, name in names.items():
+            out[f'{SHARED_ASSETS}/{key}/{relative}'] = out.pop(name)
+        out[page] = text.replace(b'./assets/', _shared_ref(key))
+        sets.setdefault(key, []).append(run)
+    if sets and unshare_assets(out) != files:
+        raise ValueError('Sharing the Inspect View assets would lose content')
+    return out, sets
+
+
+def shared_sets(files):
+    """{set digest: runs} of a site with shared assets, from its Inspect View pages."""
+    sets = {}
+    for name in sorted(files):
+        if is_inspect_page(name) and name.count('/') == 2 and (found := _SHARED_REF.search(files[name])):
+            sets.setdefault(found[1].decode(), []).append(name.split('/')[0])
+    return sets
+
+
+def redirects_file(sets):
+    """The Pages ``_redirects`` for old asset URLs: the runs of every smaller set by name, then one rule for the rest."""
+    if not sets:
+        return b''
+    order = sorted(sets, key=lambda k: (-len(sets[k]), k))
+    lines = [f'/{run}/inspect-view/assets/* /{SHARED_ASSETS}/{key}/assets/:splat 302'
+             for key in order[1:] for run in sorted(sets[key])]
+    lines.append(f'/:run/inspect-view/assets/* /{SHARED_ASSETS}/{order[0]}/assets/:splat 302')
+    if len(lines) > MAX_DYNAMIC_REDIRECTS or not all(_REDIRECT_LINE.fullmatch(x) for x in lines):
+        raise ValueError(f'Unexpected or too many redirects for shared Inspect View assets ({len(lines)})')
+    return ('\n'.join(lines) + '\n').encode()
 
 
 def pack_viewer(run):
@@ -852,7 +947,7 @@ def catalogue(files):
 
 # Top-level folders that are not runs: live mirrors, and the shared interaction-graph viewer (owner, November 6,
 # 2026; storymap_site.graph_assets, refreshed from the template on every deployment that has a graph.html).
-NON_RUN = frozenset({'live', storymap_site.VIEWER_DIR, site_look.ASSET_DIR.split('/')[0]})
+NON_RUN = frozenset({'live', storymap_site.VIEWER_DIR, site_look.ASSET_DIR.split('/')[0], SHARED_ASSETS})
 
 
 def run_of(name):
@@ -1483,7 +1578,11 @@ def finish(files, base_manifest, plan, project=None, site=None, consume=False, v
         files = files.pop()  # reference to the unpacked site while it is packed again (peak memory)
     files = {n: d for n, d in files.items() if n not in GENERATED}
     check_domains(files, site)
-    files, repointed = repoint_private_links(unpack_site(files))
+    files, repointed = repoint_private_links(unshare_assets(unpack_site(files)))
+    if site.key == DEFAULT_SITE:  # one copy of the Inspect View assets (before the screens: each byte read once)
+        files, shared = share_assets(files)
+        if shared:
+            plan['shared_inspect_assets'] = {key: len(runs) for key, runs in shared.items()}
     if repointed:
         plan['repointed_private_links'] = repointed
     files, redacted = redact_site(files)  # site privacy (owner, November 17, 2026): every deployment
@@ -1517,6 +1616,8 @@ def finish(files, base_manifest, plan, project=None, site=None, consume=False, v
                 'total_bytes': sum(len(d) for d in served.values()), 'history': history}
     data = json.dumps(manifest, indent=1).encode()
     files[SITE_MANIFEST] = site_gate(SITE_MANIFEST, data)
+    if redirects := redirects_file(shared_sets(files)):  # generated here only, never from a bundle; Pages reads it and
+        files[REDIRECTS] = redirects                     # does not serve it, so the manifest does not list it
     if len(files) > MAX_FILES:
         raise ValueError(f'{len(files)} files exceed Cloudflare Pages\' {MAX_FILES:,}-file limit per deployment')
     return files, manifest
@@ -1669,6 +1770,18 @@ def verify(base, runs=None, full=False, getter=fetch, head_getter=None):
     check('no_private_logs_served', not probes, ', '.join(probes[:5]))
     status, _, _ = getter(file_url(base, 'no-such-page-' + sha256(base.encode())[:8] + '.html'))
     check('not_found_404', status == 404, f'HTTP {status}')
+    shared = sorted(n for n in recorded if n.startswith(SHARED_ASSETS + '/'))
+    if shared:  # an old per-run asset URL still gives the file (redirected to the shared copy)
+        wrong = []
+        for run in [r for r in runs if f'{r}/inspect-view/index.html' in recorded][:None if full else 3]:
+            _, _, page = getter(file_url(base, f'{run}/inspect-view/index.html'))
+            key = _SHARED_REF.search(page)
+            name = next((n for n in shared if key and n.endswith('.js') and n.split('/')[1] == key[1].decode()), None)
+            old = name and f'{run}/inspect-view/{name.split("/", 2)[2]}'
+            code, _, body = getter(file_url(base, old)) if old else (0, {}, b'')
+            if code != 200 or sha256(body) != recorded[name]['sha256']:
+                wrong.append(f'{old or run} (HTTP {code})')
+        check('shared_asset_urls', not wrong, '; '.join(wrong[:5]))
     packed = sorted({n.split('/')[0] for n in recorded if is_pack_file(n)})
     if packed:  # an old file URL of each pack group shows the run's viewer (the group's 404.html, URL unchanged)
         old, tried = [], set()
@@ -1740,6 +1853,7 @@ def served_viewer_config(getter=fetch):
 def plan_viewer(files, getter=fetch):
     """(viewer files, summary) built from the math site's final files (packed or not)."""
     client_id = log_viewer.client_id_from(served_viewer_config(getter))
+    files = unshare_assets(files)
     viewer, published = log_viewer.build(files, catalogue(files), client_id)
     viewer[log_viewer.NOT_FOUND] = log_viewer.not_found_page().encode()
     for name, data in viewer.items():
@@ -2137,7 +2251,7 @@ def main(argv=None):
         current = deployments(workdir, project=site.project)
         base = current[0] if current else None
         base_manifest, served = load_site(base['url'] if base else None, cache=site.cache_dir)
-        base_files = unpack_site(served)  # plans see every file; finish packs again
+        base_files = unshare_assets(unpack_site(served))  # plans see every file; finish packs again
         # Peak memory (November 7, 2026): the served packs are dropped once unpacked; the summary compares by the
         # manifest's digests (load_site checked every served file against them).
         served = {n: r['sha256'] for n, r in base_manifest.get('files', {}).items()}

@@ -19,6 +19,7 @@ reads them at run time from the environment (``GDM_GCP_PROJECT``, ``GDM_SITE_DEN
 from the Git-ignored ``HANDOFF.local.md`` (``export GDM_GCP_PROJECT=...`` / ``export GDM_SITE_DENYLIST=...``).
 Only generic patterns live in this file.
 """
+import html
 import json
 import os
 from pathlib import Path
@@ -83,6 +84,51 @@ GATE_PROBE = {  # cheap substring tests before each pattern (sites of several GB
     'provider_usage': ('usage_daily', 'usage_weekly', 'usage_monthly', 'limit_remaining', 'limit_reset',
                        'byok_in_limit', 'already has usage'),
 }
+
+
+# Prompts kept off the site, by run ID prefix (host-only files under private/, never tracked). The text is taken out of
+# those runs' published prompt and instruction files and pages; every other run stays as it is.
+# GDM_SITE_SHOW_PROMPTS=1 publishes it instead (a preview of the other choice).
+WITHHELD_PROMPTS = {'atk2-': ROOT / 'private/research/prompts/red-team-solvers-v1.md'}
+WITHHELD_NOTE = '[The instructions given to the two attackers are not published.]'
+_WITHHELD = {}
+
+
+def withheld_prompt(name, env=None):
+    """One compiled pattern of the prompt lines withheld from the site file ``name`` (RUN/...), or None. Lines are
+    matched as written, JSON-escaped, HTML-escaped and both, with any value in the template's placeholders."""
+    env = os.environ if env is None else env
+    path = next((p for prefix, p in WITHHELD_PROMPTS.items() if (name or '').startswith(prefix)), None)
+    if path is None or env.get('GDM_SITE_SHOW_PROMPTS') == '1':
+        return None
+    if path not in _WITHHELD:
+        try:
+            template = path.read_text(encoding='utf-8')
+        except (OSError, UnicodeDecodeError) as error:
+            raise ValueError(f'{name}: the withheld prompt {path.name} is missing or unreadable, so its text cannot be '
+                             'found and hidden; nothing may be published') from error
+        variants = set()
+        for line in template.splitlines():
+            if len(re.sub(r'\{\w+\}', '', line)) < 25:
+                continue
+            for escape in (str, lambda s: json.dumps(s)[1:-1], lambda s: json.dumps(s, ensure_ascii=False)[1:-1]):
+                for wrap in (str, html.escape, lambda s: html.escape(s, quote=False)):
+                    variants.add(r'[^\n"\\]{1,80}?'.join(re.escape(wrap(escape(part)))
+                                                        for part in re.split(r'\{\w+\}', line.strip())))
+        if not variants:
+            raise ValueError(f'{name}: the withheld prompt {path.name} has no text to look for; nothing may be published')
+        _WITHHELD[path] = re.compile('|'.join(sorted(variants, key=lambda v: (-len(v), v))))
+    return _WITHHELD[path]
+
+
+def withhold(name, text):
+    """``text`` without the withheld prompt (one note in place of each run of its lines, headings between included)."""
+    pattern = withheld_prompt(name)
+    if pattern is None or not pattern.search(text):
+        return text
+    mark = '\ue000'
+    text = pattern.sub(mark, text)
+    return re.sub(mark + r'(?:[^\ue000]{0,80}' + mark + ')*', lambda _: WITHHELD_NOTE, text)
 
 
 def denylist(env=None, local=None):
@@ -218,7 +264,7 @@ def redact(name, data, terms=()):
             value, changed = _clean(value, keep=_published_keys(name))
             if changed:
                 text = _dump(value, text)
-    new = redact_text(text, terms)
+    new = withhold(name, redact_text(text, terms))
     return data if new == original else new.encode('utf-8')
 
 
@@ -241,6 +287,13 @@ def violations(data, terms=(), name=None):
     """The privacy rules ``data`` breaks (generic patterns and the deny-listed identifiers); [] when clean.
     ``name``: the file's site path (results.json's published ``seeded`` record is allowed)."""
     raw = data if isinstance(data, bytes) else data.encode('utf-8')
+    withheld = withheld_prompt(name)
+    if withheld is not None and withheld.search(raw.decode('utf-8', 'replace')):
+        return ['withheld_prompt', *_violations(raw, terms, name)]
+    return _violations(raw, terms, name)
+
+
+def _violations(raw, terms, name):
     rules = [rule for rule, probes in GATE_PROBE.items() if any(p.encode() in raw for p in probes)]
     listed = any(t.encode() in raw for t in terms)
     if not rules and not listed:

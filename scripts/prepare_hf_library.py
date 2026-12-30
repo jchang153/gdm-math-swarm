@@ -27,6 +27,7 @@ from publish_hf_library import SECRET
 from storymap_site import STORYMAP_DIR, add_storymap_tab, public_files as storymap_public_files, storymap_excluded
 from space_navigation import private_space_navigation
 from site_style import themed
+import attack_page
 import site_layout
 import site_redact
 import site_terms
@@ -549,6 +550,11 @@ def main():
         if incident_plans[run_id] is not None:  # the run page's Incident report tab (navigation only)
             page = output / run_id / 'results.html'
             page.write_text(add_incident_tab(page.read_text(encoding='utf-8')), encoding='utf-8')
+        page = output / run_id / 'results.html'  # two-attacker runs: the planted fake out of every count
+        settings_file = source / 'settings.json'
+        page.write_text(attack_page.apply(
+            page.read_text(encoding='utf-8'), json.loads((source / 'results.json').read_text()),
+            json.loads(settings_file.read_text()) if settings_file.is_file() else None), encoding='utf-8')
         # The generated views only; archived pages (e.g. results.legacy.html) stay as recorded.
         views = [output / run_id / 'results.html', *sorted((output / run_id / 'conference-view').glob('*.html'))]
         for page in views:

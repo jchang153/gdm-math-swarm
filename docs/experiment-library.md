@@ -216,11 +216,16 @@ read-only unless `--commit` is given; there are no approval prompts or extra spe
   sees every entry. Old URLs keep working: `RUN/instructions/404.html` and `RUN/prompts/404.html` are the viewer,
   which Pages serves for any missing file below those folders (HTTP 404, URL unchanged); the viewer shows that file
   and offers its exact bytes. (Pages' `_redirects` cannot substitute a placeholder into a query string or a 200
-  rewrite, tested on a preview branch, so no `_redirects` is used.) `repack` alone applies this to the runs already
+  rewrite, tested on a preview branch, so packed files do not use it.) `repack` alone applies this to the runs already
   on the site and changes nothing else. A bundle for a run already packed must carry the same per-agent files.
-  `verify` checks that an old per-agent URL serves the viewer (`packed_old_urls`). The Inspect View assets
-  (26 files per run) stay per run: sharing them would mean rewriting each run's Inspect View page and its relative
-  asset paths, and packing alone brings the site from 19,736 to about 6,600 files.
+  `verify` checks that an old per-agent URL serves the viewer (`packed_old_urls`). 
+  **Shared Inspect View assets (December 29, 2026; docs/plan.md "Publish the 81 two-attacker runs"):** the 26 viewer
+  files that every run's Inspect View carried are stored once per distinct set, in `inspect-assets/<digest>/assets/`,
+  and each `RUN/inspect-view/index.html` loads them from there (`share_assets`). `main` restores the per-run copies
+  right after loading (`unshare_assets`, checked lossless), so plans see the original files. Old asset URLs redirect
+  (302) through the one `_redirects` file, which only `finish` generates (one from a bundle is refused); it counts
+  toward the file limit, is not served and is not in the site manifest. `verify` checks old asset URLs
+  (`shared_asset_urls`; every run with `--full`). `live/` mirrors keep their own copies.
   **More groups (owner decision, November 3, 2026; docs/plan.md "Pack more files per run"):** the pack groups
   (`PACK_GROUPS`) are now also `evaluations/sources/` (the proof checker's sources, up to ~480 per run),
   `analysis/storymap/agents/` (story map agent pages, ~100 per mapped run), `analysis/judge/agents/`,

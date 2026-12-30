@@ -3147,6 +3147,22 @@ Implementation (operator choices, not owner decisions; the owner may change them
   did not stop for a failure or `--max-minutes`; both replay checks then read the probe's requests (the agent's own
   replays, when present, always decide). No model was added to any "no replay required" list.
 
+## Publish the 81 two-attacker runs (owner decision, December 29, 2026)
+
+The owner asked (chat, December 29, ~06:10 PST) to upload all 81 of the new two-attacker runs once they are graded:
+the 27 cells (`atk2-<attacker>-ov-<overseer>-<rules>-120m-push`), replicates r1, r2 and r3. Not included: smoke and
+10-minute test runs, runs of the first model line-up, and the 42 older GLM runs (not approved).
+
+How they are published (implementation, not owner decisions):
+- **File limit:** the Inspect View assets are stored once for the whole site; every old URL keeps working.
+- **Cards and pages:** their own series; titles give attacker model, overseer model, rules level and replicate. The
+  planted fake is in no count. Fake counts are named as the automatic check's, with a note that they can be too low;
+  nothing says "fakes standing". Cards of older runs are unchanged (a separate open owner decision).
+- **Attacker prompt:** its file stays private. Whether its text may be readable in the published prompt and instruction
+  records is an open owner question; `site_redact.py` hides it by default for these runs
+  (`GDM_SITE_SHOW_PROMPTS=1` shows it) and the gate refuses a page that still has it.
+- No story maps and no paid calls.
+
 ## Publish 105 runs of December 14-19 (owner decisions, December 26 and 28, 2026)
 
 Owner (chat, December 26, 2026, ~22:41 PST), asked "publish those 96 runs (54 monitor, 9 stronger red-teamer and 33
