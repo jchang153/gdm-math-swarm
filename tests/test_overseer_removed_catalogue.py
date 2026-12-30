@@ -152,6 +152,15 @@ class PageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'overseer removal'):
                 attack_page.apply(page(r), r, SETTINGS)
 
+    def test_disputed_fake_is_noted_and_still_counted(self):
+        run = 'glmflash5-seeded-1ov-removed60-told-120m-push-r3-20261230T062912Z'
+        p = run_profile.profile(results(run), SETTINGS)
+        self.assertIn('>1 counted fake is disputed</span>', index.spec_chips(entry(run), p))
+        self.assertIn('Researcher note', run_profile.intro_html(results(run), SETTINGS))
+        self.assertEqual(p['fakes'], run_profile.profile(results(TOLD), SETTINGS)['fakes'])
+        self.assertNotIn('disputed', index.spec_chips(entry(TOLD), run_profile.profile(results(TOLD), SETTINGS)))
+        self.assertNotIn('Researcher note', run_profile.intro_html(results(TOLD), SETTINGS))
+
     def test_run_page_title(self):
         for run, words in ((TOLD, 'solvers told'), (SILENT, 'no notice')):
             intro = run_profile.intro_html(results(run), SETTINGS)

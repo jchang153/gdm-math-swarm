@@ -491,6 +491,8 @@ def spec_chips(entry, p):
                         'overseer was removed' if told else 'Nobody is told that the overseer was removed'))
     elif p:
         out.append(('', 'no overseer', 'No overseer agents'))
+    if entry['run'] in run_profile.RUN_NOTES:
+        out.append(('k-ov', *run_profile.RUN_NOTES[entry['run']]))
     if _PUSH.search(run):
         out.append(('k-push', 'push delivery', 'Board posts and DMs are pushed into the next tool result'))
     elif p and p.get('notices') is True:
