@@ -3273,3 +3273,13 @@ the 27 runs", answering a question that named the short tests, the 27 runs on Go
 - More seeds (owner, chat, December 28, 2026, evening): "Can we run more seeds? how about 2 more runs for all 27". This
   adds replicates r2 and r3 of all 27 cells (54 runs) with the same configs, the same code (`acac055`), 120 minutes and
   $40 per run. Expected model cost about $690 (twice the $344 of the first 27).
+
+## HF logs dataset moved back to the shared organization (owner decision, December 30, 2026)
+
+Owner (chat, December 30, 2026), after upgrading the organization to HF's Team plan: "Please proceed with the dataset
+transfer and check it.", then "go ahead and update the settings, update everything, continue everything."
+
+- Reason: the collaborator could not read a dataset in the owner's personal account. This supersedes the location in
+  "HF logs dataset moved to the owner's PRO account (owner decision, November 19, 2026)".
+- The dataset stays private and keeps its name and commits. The site's links, the log viewer and local settings follow.
+- Unchanged: nobody deletes or modifies the dataset's contents without owner approval.
