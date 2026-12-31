@@ -3185,8 +3185,8 @@ is being merged into main via `collab-env`.
       `runs/phase-b/cloudflare/receipts/dataset-rename-20261230.json`. Each viewer user must sign in again and grant
       the organization; a browser sign-in after the move has not been tested.
     - Existing VMs' `~/.config/gdm-math-swarm/logs-dataset` still holds the old id: update it at their next start.
-    - Local cleanup (owner request, started 23:47 PST): `offload_runs.py offload --batch` on the 234 units holding over 1 MB of
-      already uploaded files. Kept locally: the site cache, run cores, `OFFLOADED.json` indexes (about 2.2 GB; needed to
+    - Local cleanup (owner request, done 23:50 PST; 234 units, 0 failed): `offload_runs.py offload --batch` on the 234 units holding over 1 MB of
+      already uploaded files. Kept locally: the site cache, run cores (about 2.2 GB, also in the dataset), `OFFLOADED.json` indexes (about 2.2 GB; needed to
       restore) and resume archives the credential screen held back (about 850 MB; not in the dataset).
 
 ## Next steps / open items
