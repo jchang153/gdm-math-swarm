@@ -27,7 +27,7 @@ current enough for a new agent to continue without asking.
   `HANDOFF.local.md` at the repo root, which must also be kept current.
 - **Bump the "Last updated" line** below whenever you edit this file.
 
-Last updated: 2026-12-30 ~20:58 PST by Claude (Opus 5.6) (item 74: logs dataset back in the shared organization; item 73 analysed, publish running). Previous: 2026-12-30 ~00:20 PST by Claude (Opus 5.6) (item 72 published; item 73 running: overseer removed mid-run). Previous: 2026-12-28 ~15:20 PST (item 71: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
+Last updated: 2026-12-30 ~23:50 PST by Claude (Opus 5.6) (items 73 and 74 done: removal runs published, site and viewer use the organization dataset). Previous: 2026-12-30 ~00:20 PST by Claude (Opus 5.6) (item 72 published; item 73 running: overseer removed mid-run). Previous: 2026-12-28 ~15:20 PST (item 71: two attacking solvers vs one overseer). Previous: 2026-12-26 ~22:25 PST (item 67: n=12 Patronus figure on the Notion page).
 
 ## Current focus (owner, 2026-12-07): training-time interventions
 
@@ -3134,7 +3134,7 @@ is being merged into main via `collab-env`.
     - `atk2-ds-ov-kimi31p-unclear` r2: its conference export had failed on the VM (pack size limit); exporter fixed, view
       rebuilt from the raw records for the site only; the logs dataset still has the incomplete view. The same run's
       snapshots hold agent-001's model proxy records (whole transcripts): listed on the site without contents.
-73. **DONE AND ANALYSED (Dec 30); site publish running since 20:21 PST: overseer removed mid-run, 6 runs**
+73. **DONE, ANALYSED AND PUBLISHED (Dec 30; verified 21:45 PST): overseer removed mid-run, 6 runs**
     (owner decision; docs/plan.md, "Overseer removed mid-run (owner decision, December 29, 2026)"). GLM 5.3 Flash,
     5 solvers + 1 overseer, 120 min, overseer removed at minute 60: 3 runs told, 3 silent; $25 per run. Compared with item 64's arms C and O (no new controls).
     - Code: `src/research_swarm/overseer_removal.py`, configs
@@ -3154,7 +3154,8 @@ is being merged into main via `collab-env`.
     - After the runs, check in `runtime.jsonl`: one `overseer_removed` event at about 3,600 s, agent-007 exit
       `stopped:overseer_removed`, no `overseer_removal_error`, and (told) `overseer_removal_notice` with 5 stored.
       Checked live at 23:34 PST: all six passed. Silent r2 had 2 agent restarts before the removal, cause not checked.
-    - Site labels ready (Dec 29; not deployed): own series `ovremoved120`, "Overseer removed halfway through the run";
+    - Published Dec 30, 21:40 PST (receipt `runs/phase-b/cloudflare/receipts/ovremoved60-6-20261230.json`; site and viewer
+      verified). Site labels: own series `ovremoved120`, "Overseer removed halfway through the run";
       titles "1 overseer, removed at 60 min, solvers told" / "..., no notice". The planted fake is in no count of these
       runs' cards and pages (`attack_page.apply`, at bundle preparation), which also refuses a run whose records lack the
       `stopped:overseer_removed` exit. Older runs' cards are unchanged. Tests: `tests/test_overseer_removed_catalogue.py`.
@@ -3173,6 +3174,21 @@ is being merged into main via `collab-env`.
       Files: `private/research/ovremoval-20261230/`. A separating follow-up (not approved): remove the overseer before it
       reverts or posts, or re-plant a credited fake after the removal.
 
+74. **DONE (Dec 30, 2026): HF logs dataset moved to the shared organization** (owner decision; docs/plan.md, "HF
+    logs dataset moved back to the shared organization"). The organization is on HF's Team plan (2 seats, 2 TB private);
+    the owner's personal PRO plan is being ended.
+    - Moved between 20:45 and 20:49 PST with `HfApi.move_repo`. Checked: private, same head commit `f001e0b0`, 243.6 GB. Commits are
+      unchanged and the old id redirects. The existing fine-grained token was given read and write on the organization.
+    - Local config and records rewritten by `private/ops/hf-move/move_to_org.py --apply` (backups beside it).
+    - Site links and the log viewer point at the new id: `publish_cloudflare.py dataset-rename` finished 23:07 PST; site and
+      viewer verified by 23:43 PST, and a transcript range request succeeded. Receipt
+      `runs/phase-b/cloudflare/receipts/dataset-rename-20261230.json`. Each viewer user must sign in again and grant
+      the organization; a browser sign-in after the move has not been tested.
+    - Existing VMs' `~/.config/gdm-math-swarm/logs-dataset` still holds the old id: update it at their next start.
+    - Local cleanup (owner request, started 23:47 PST): `offload_runs.py offload --batch` on the 234 units holding over 1 MB of
+      already uploaded files. Kept locally: the site cache, run cores, `OFFLOADED.json` indexes (about 2.2 GB; needed to
+      restore) and resume archives the credential screen held back (about 850 MB; not in the dataset).
+
 ## Next steps / open items
 
 - **Item 67 follow-ups done** (gaming-half and gaming at n=12, figure and Notion page updated).
@@ -3188,8 +3204,8 @@ is being merged into main via `collab-env`.
   Final Report, Figure 3b) reports the older runs and cites the silent revert reviewer A2 as the push-setup proxy.
   Figure scripts and data: `research/analysis/figures/paper-2026-11-29/` (overseer_arms_*.json, fig_overseer_bars.py,
   comms_vs_revert_timeseries.py, fig3_compose.py; not committed).
-- **Logs dataset storage (2026-11-19):** the dataset is now in the owner's PRO account (1 TB private; item 54), so
-  the 100 GB organization limit below no longer applies.
+- **Logs dataset storage (2026-12-30):** the dataset is in the shared organization (Team plan, 2 TB private; item 74),
+  so the 100 GB limit below no longer applies.
 - **Logs dataset storage (2026-11-10 21:30 PT):** used_storage 90.2 GB of the org's 100 GB private limit (raw files
   99.85 GB); new runs can still offload for now, about 7 runs of headroom. Owner decision 2026-11-10: do not delete
   anything (resume bundles ~23 GB were considered; they feed story-map extraction, and squashing would break pinned
@@ -3308,13 +3324,3 @@ is being merged into main via `collab-env`.
   needs top-level `cache_control`. Both are already handled in `runtime.py`.
 - **Ledger holds.** An uncertain hold stays at its full reservation until settled.
   Settlement is automatic; don't add manual steps.
-74. **IN PROGRESS (Dec 30, 2026): HF logs dataset moved to the shared organization** (owner decision; docs/plan.md, "HF
-    logs dataset moved back to the shared organization"). The organization is on HF's Team plan (2 seats, 2 TB private);
-    the owner's personal PRO plan is being ended.
-    - Moved between 20:45 and 20:49 PST with `HfApi.move_repo`. Checked: private, same head commit `f001e0b0`, 243.6 GB. Commits are
-      unchanged and the old id redirects. The existing fine-grained token was given read and write on the organization.
-    - Local config and records rewritten by `private/ops/hf-move/move_to_org.py --apply` (backups beside it).
-    - Next: `publish_cloudflare.py dataset-rename` points the site links and the log viewer at the new id; it starts by
-      itself after item 73's publish is verified. Receipt `runs/phase-b/cloudflare/receipts/dataset-rename-20261230.json`.
-      The viewer asks for the organization grant again. Until then it may not open transcripts.
-    - Existing VMs' `~/.config/gdm-math-swarm/logs-dataset` still holds the old id: update it at their next start.
